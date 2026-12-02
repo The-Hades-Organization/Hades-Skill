@@ -397,7 +397,7 @@ async function reviewInTerminal(t: HcTerminal, wt: string, req: ReviewRequest, a
     "--", "env", `PATH=${process.env.PATH ?? ""}`, "bash", "-c", script, "hades-review", logPath, ...argv,
   ]);
   for (;;) {
-    const r = run("hc", ["wait", name, "--json", "--timeout", String(HC_WAIT_S)], { timeoutMs: (HC_WAIT_S + 60) * 1000 });
+    const r = await hcWait(name);
     let state: unknown;
     try {
       state = JSON.parse(r.stdout);
@@ -408,6 +408,19 @@ async function reviewInTerminal(t: HcTerminal, wt: string, req: ReviewRequest, a
     if (!isRecord(state)) return EXIT.fail;
     if (state.ended === true) return typeof state.exit_code === "number" ? state.exit_code : EXIT.fail;
   }
+}
+
+/** `hc wait` sem bloquear o laço de eventos: as revisões da rodada esperam juntas. */
+function hcWait(name: string): Promise<{ stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("hc", ["wait", name, "--json", "--timeout", String(HC_WAIT_S)], { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (c: Buffer) => { stdout += c.toString("utf8"); });
+    child.stderr.on("data", (c: Buffer) => { stderr += c.toString("utf8"); });
+    child.on("error", reject);
+    child.on("close", () => resolve({ stdout, stderr }));
+  });
 }
 
 function repoOf(wt: string): string {

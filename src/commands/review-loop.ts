@@ -11,7 +11,7 @@ import { findStateDir } from "../lib/kit.ts";
 import { type Janela } from "../lib/limites.ts";
 import { chaves, medidas } from "../lib/limites-io.ts";
 import { hadesHome, selfCli } from "../lib/paths.ts";
-import { run } from "../lib/proc.ts";
+import { run, which } from "../lib/proc.ts";
 import {
   asFindings, blockingOf, type Candidate, type Decision, type Finding, limitsReached, LoopArgError, type LoopOptions, newFindings,
   parseLoopArgs, type Pause, pauseText, planRound, priorContext, type PrState, type RoundRecord, roundSummary, scopeEmpty, SKIP_TEXT,
@@ -27,13 +27,15 @@ import { callerPane, isoNow, orchestratorField, regReplace, regUpdate, journalAg
 
 const PROG = "hades review --loop";
 const USAGE = `usage: ${PROG} [--every 30m] [--author <login> | --pr N…] [--max N] [--deep] [--until HH:MM|<ISO>] [--rounds N]
-                    [--no-post] [--note <nota do canvas>] [--wt <clone>] [--dry-run]
+                    [--drafts] [--skip-reviewed] [--terminals] [--no-post] [--note <nota do canvas>] [--wt <clone>] [--dry-run]
        hades review loop stop|status`;
 
 const GH_TIMEOUT_MS = 60_000;
 const STOP_POLL_MS = 2_000;
 const LIST_LIMIT = 100;
-const PR_FIELDS = "number,title,author,headRefOid,isDraft,state";
+const PR_FIELDS = "number,title,author,headRefOid,isDraft,state,reviews";
+const HC_WAIT_S = 600;
+const HC_NAME_MAX = 32;
 const DEFAULT_EVERY_MIN = 30;
 const DEFAULT_PAUSE = { five: 85, seven: 90 } as const;
 
@@ -124,7 +126,9 @@ async function oneRound(deps: LoopDeps, opts: LoopOptions, dir: string, round: n
     const owner = peekPrLock(locks, c.number);
     if (owner !== undefined) locked.set(c.number, owner);
   }
-  const plan = planRound({ candidates, states, locked, me: deps.me, explicit: new Set(opts.prs), max: opts.max });
+  const plan = planRound({
+    candidates, states, locked, me: deps.me, explicit: new Set(opts.prs), max: opts.max, drafts: opts.drafts, skipReviewed: opts.skipReviewed,
+  });
   deps.out(`rodada ${round}: ${plan.map(describe).join(" · ") || "nenhuma PR no escopo"}`);
   record.skipped = plan.flatMap((d) => (d.action === "pular" ? [{ pr: d.pr, reason: d.reason }] : []));
   const todo = plan.filter((d): d is Extract<Decision, { action: "revisar" }> => d.action === "revisar");
@@ -257,7 +261,10 @@ function toCandidate(raw: unknown): Candidate {
   const login = raw.author.login;
   if (typeof number !== "number" || typeof headRefOid !== "string" || typeof login !== "string" || typeof title !== "string") throw new Error("gh: PR com campo inválido");
   if (state !== "OPEN" && state !== "CLOSED" && state !== "MERGED") throw new Error(`gh: estado de PR desconhecido '${String(state)}'`);
-  return { number, headOid: headRefOid, isDraft: isDraft === true, state, author: login, title };
+  const reviewers = Array.isArray(raw.reviews)
+    ? [...new Set(raw.reviews.flatMap((r) => (isRecord(r) && isRecord(r.author) && typeof r.author.login === "string" ? [r.author.login] : [])))]
+    : [];
+  return { number, headOid: headRefOid, isDraft: isDraft === true, state, author: login, title, reviewers };
 }
 
 function listCandidates(slug: string, opts: LoopOptions): Candidate[] {
@@ -306,6 +313,7 @@ function realDeps(opts: LoopOptions, slug: string, wt: string, newId: () => stri
   const model = configValue("HADES_MODEL_REVIEW", "opus").includes("sonnet") ? "sonnet" : "opus";
   const effort = ["low", "medium", "high"].includes(configValue("HADES_EFFORT_REVIEW", "medium")) ? configValue("HADES_EFFORT_REVIEW", "medium") : "medium";
   const k = chaves();
+  const terminal = opts.terminals ? hcTerminal() : undefined;
   return {
     now: () => new Date(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -319,7 +327,9 @@ function realDeps(opts: LoopOptions, slug: string, wt: string, newId: () => stri
       if (opts.post) argv.push("--post");
       if (req.contextFile !== undefined) argv.push("--loop-context", req.contextFile);
       const cli = selfCli(...argv);
-      const log = openSync(join(loopDir(work), `review-pr${req.pr}.log`), "w");
+      const logPath = join(loopDir(work), `review-pr${req.pr}.log`);
+      if (terminal !== undefined) return resultOf(req, await reviewInTerminal(terminal, wt, req, [cli.command, ...cli.args], logPath));
+      const log = openSync(logPath, "w");
       try {
         const code = await new Promise<number>((resolve, reject) => {
           const child = spawn(cli.command, cli.args, { stdio: ["ignore", log, log] });
@@ -355,6 +365,62 @@ function realDeps(opts: LoopOptions, slug: string, wt: string, newId: () => stri
     },
     out, warn,
   };
+}
+
+/** O terminal do herdr-core em que o loop roda e os rótulos de aba dele; fora do herdr-core, `undefined` com aviso. */
+interface HcTerminal {
+  labels: string[];
+}
+
+function hcTerminal(): HcTerminal | undefined {
+  const self = process.env.HC_TERMINAL_ID;
+  if (self === undefined || which("hc") === undefined) {
+    warn("--terminals: este processo não roda num terminal do herdr-core (HC_TERMINAL_ID ausente); as revisões seguem sem terminal");
+    return undefined;
+  }
+  const info: unknown = JSON.parse(sh(["hc", "get", self, "--json"]));
+  const labels = isRecord(info) && isRecord(info.labels) ? info.labels : {};
+  return {
+    labels: ["herdr.space", "herdr.tab"].flatMap((k) => (typeof labels[k] === "string" ? [`${k}=${labels[k]}`] : [])),
+  };
+}
+
+/**
+ * Roda a revisão num terminal do herdr-core com os rótulos de aba do loop (o herdr-app a mostra ao lado dele), grava a
+ * mesma saída no log e devolve o código de saída. `hc wait` volta a cada `HC_WAIT_S` com `ended: false`: espera de novo.
+ */
+async function reviewInTerminal(t: HcTerminal, wt: string, req: ReviewRequest, argv: string[], logPath: string): Promise<number> {
+  const name = `review-pr${req.pr}-${req.recordId.slice(-4)}`.toLowerCase().replace(/[^a-z0-9_-]/g, "-").slice(0, HC_NAME_MAX);
+  const script = 'log="$1"; shift; set -o pipefail; "$@" 2>&1 | tee "$log"';
+  sh([
+    "hc", "run", "--bg", "--no-notify", "--name", name, "--cwd", wt, ...t.labels.flatMap((l) => ["--label", l]),
+    "--", "env", `PATH=${process.env.PATH ?? ""}`, "bash", "-c", script, "hades-review", logPath, ...argv,
+  ]);
+  for (;;) {
+    const r = await hcWait(name);
+    let state: unknown;
+    try {
+      state = JSON.parse(r.stdout);
+    } catch {
+      warn(`hc wait ${name}: resposta ilegível (${(r.stderr || r.stdout).trim().slice(0, 200)})`);
+      return EXIT.fail;
+    }
+    if (!isRecord(state)) return EXIT.fail;
+    if (state.ended === true) return typeof state.exit_code === "number" ? state.exit_code : EXIT.fail;
+  }
+}
+
+/** `hc wait` sem bloquear o laço de eventos: as revisões da rodada esperam juntas. */
+function hcWait(name: string): Promise<{ stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("hc", ["wait", name, "--json", "--timeout", String(HC_WAIT_S)], { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (c: Buffer) => { stdout += c.toString("utf8"); });
+    child.stderr.on("data", (c: Buffer) => { stderr += c.toString("utf8"); });
+    child.on("error", reject);
+    child.on("close", () => resolve({ stdout, stderr }));
+  });
 }
 
 function repoOf(wt: string): string {

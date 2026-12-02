@@ -32,6 +32,12 @@ export interface LoopOptions {
   dryRun: boolean;
   note: string | undefined;
   wt: string | undefined;
+  /** `--drafts`: rascunho do escopo `--author`/`review-requested` também entra (com `--pr` já entra). */
+  drafts: boolean;
+  /** `--skip-reviewed`: PR que já tem review de quem roda o loop fica de fora, mesmo com head novo. */
+  skipReviewed: boolean;
+  /** `--terminals`: cada revisão roda num terminal do herdr-core, ao lado do terminal do loop. */
+  terminals: boolean;
 }
 
 export class LoopArgError extends Error {}
@@ -70,6 +76,7 @@ function positiveInt(flag: string, text: string, ceiling: number): number {
   return Number(text);
 }
 
+const BOOLEAN = ["--deep", "--dry-run", "--no-post", "--drafts", "--skip-reviewed", "--terminals"];
 const VALUED = ["--every", "--author", "--pr", "--max", "--until", "--rounds", "--note", "--wt"];
 
 /** `defaultEveryMin` vem da configuração (HADES_REVIEW_LOOP_EVERY_MIN); `--loop` já foi consumido por quem roteou. */
@@ -81,7 +88,7 @@ export function parseLoopArgs(args: string[], now: Date, offsetMin: number, defa
     const eq = raw.startsWith("--") ? raw.indexOf("=") : -1;
     const flag = eq > 0 ? raw.slice(0, eq) : raw;
     if (flag === "--loop") continue;
-    if (flag === "--deep" || flag === "--dry-run" || flag === "--no-post") flags.add(flag);
+    if (BOOLEAN.includes(flag)) flags.add(flag);
     else if (VALUED.includes(flag)) {
       const value = eq > 0 ? raw.slice(eq + 1) : args[++i];
       if (value === undefined || value.startsWith("--")) throw new LoopArgError(`${flag}: faltou o valor`);
@@ -109,6 +116,9 @@ export function parseLoopArgs(args: string[], now: Date, offsetMin: number, defa
     dryRun: flags.has("--dry-run"),
     note: one("--note"),
     wt: one("--wt"),
+    drafts: flags.has("--drafts"),
+    skipReviewed: flags.has("--skip-reviewed"),
+    terminals: flags.has("--terminals"),
   };
 }
 
@@ -186,9 +196,11 @@ export interface Candidate {
   state: "OPEN" | "CLOSED" | "MERGED";
   author: string;
   title: string;
+  /** Logins que já publicaram review na PR (qualquer head). */
+  reviewers: string[];
 }
 
-export type SkipReason = "head-igual" | "lock" | "propria" | "rascunho" | "fora-do-escopo" | "adiada";
+export type SkipReason = "head-igual" | "lock" | "propria" | "rascunho" | "fora-do-escopo" | "adiada" | "ja-revisada";
 export type Decision =
   | { pr: number; action: "revisar"; headOid: string; why: "head-novo" | "nunca-revisada" }
   | { pr: number; action: "pular"; reason: SkipReason; detail?: string };
@@ -200,6 +212,7 @@ export const SKIP_TEXT: Record<SkipReason, string> = {
   rascunho: "rascunho (só entra se pedida com --pr)",
   "fora-do-escopo": "fechada ou mergeada",
   adiada: "além do --max desta rodada",
+  "ja-revisada": "já tem review meu (--skip-reviewed)",
 };
 
 export interface PlanInput {
@@ -210,6 +223,10 @@ export interface PlanInput {
   me: string;
   /** `--pr` explícito: rascunho entra. */
   explicit: ReadonlySet<number>;
+  /** `--drafts`: rascunho entra mesmo sem `--pr`. */
+  drafts: boolean;
+  /** `--skip-reviewed`: PR com review meu (de qualquer head) fica de fora. */
+  skipReviewed: boolean;
   max: number | undefined;
 }
 
@@ -224,7 +241,8 @@ export function planRound(input: PlanInput): Decision[] {
     const previous = input.states.get(c.number);
     if (c.state !== "OPEN") skip("fora-do-escopo");
     else if (c.author === input.me) skip("propria");
-    else if (c.isDraft && !input.explicit.has(c.number)) skip("rascunho");
+    else if (c.isDraft && !input.drafts && !input.explicit.has(c.number)) skip("rascunho");
+    else if (input.skipReviewed && c.reviewers.includes(input.me)) skip("ja-revisada");
     else if (previous?.headOid === c.headOid) skip("head-igual");
     else if (input.locked.has(c.number)) skip("lock", input.locked.get(c.number));
     else if (input.max !== undefined && toReview >= input.max) skip("adiada");

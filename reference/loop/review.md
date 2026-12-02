@@ -174,7 +174,7 @@ para o lote deste modo.
 
 ## 7. Loop de revisão — `hades review --loop`
 
-`/hades review --loop [--every 30m] [--author <login> | --pr N…] [--max N] [--deep] [--until <HH:MM|ISO>] [--rounds N] [--no-post] [--note <nota>]`
+`/hades review --loop [--every 30m] [--author <login> | --pr N…] [--max N] [--deep] [--until <HH:MM|ISO>] [--rounds N] [--drafts] [--skip-reviewed] [--terminals] [--no-post] [--note <nota>]`
 
 Mantém as PRs revisadas ao longo do dia: de `--every` em `--every` (padrão `HADES_REVIEW_LOOP_EVERY_MIN`, 30 min; piso 1 min) uma
 **rodada** busca as PRs do escopo e revisa só as de **head novo** ou **nunca revisadas**. É um processo próprio, longo: o
@@ -185,7 +185,15 @@ aprova nem pede mudanças. `--no-post` só guarda os relatórios locais.
 
 - **Escopo** (mesmo filtro da §1, sem o dedup por card): `--pr N` (repetível, rascunho entra), `--author` ou
   `review-requested:@me`. Sem o fallback "qualquer autor", senão o escopo nunca esvaziaria. PR minha é pulada. `--max N` limita as
-  revisões por rodada; o excedente fica para a seguinte (motivo `adiada`).
+  revisões por rodada; o excedente fica para a seguinte (motivo `adiada`). As revisões de uma rodada rodam juntas e as rodadas não
+  se sobrepõem, então `--max N` é também o teto de revisões simultâneas do loop (abaixo do `HADES_REVIEW_MAX_PARALLEL` da máquina).
+- **`--drafts`**: rascunho do escopo `--author`/`review-requested` entra (com `--pr` já entra).
+- **`--skip-reviewed`**: PR que já tem review publicado por quem roda o loop (a conta do `gh`, em qualquer head, inclusive os
+  que o próprio loop publicou) fica de fora para sempre, motivo `ja-revisada`. Sem a flag, head novo autoriza re-review.
+- **`--terminals`**: com o loop rodando num terminal do herdr-core (`HC_TERMINAL_ID`), cada revisão roda em outro terminal
+  (`hc run`, nome `review-pr<n>-<id>`) com os rótulos `herdr.space`/`herdr.tab` do terminal do loop, e o herdr-app a mostra
+  naquela aba enquanto roda; a saída vai também para `review-pr<n>.log`. Fora do herdr-core, avisa e segue sem terminal. Para
+  o loop aparecer no herdr-app, inicie-o com `hc run --bg --outlive-parent --label herdr.space=<s> --label herdr.tab=<t>`.
 - **Estado** em `~/.claude/hades/work/<owner>__<repo>/review-loop/`, nunca no repo: `pr-<n>.json` (último head revisado, data,
   link do review, achados abertos), `rounds.jsonl` (uma linha por rodada, com custo, tokens e o % de cada janela de uso antes e
   depois), `status.json`, `loop.flock` e `stop`. Só uma revisão **concluída** avança o estado; a que falha é refeita na rodada

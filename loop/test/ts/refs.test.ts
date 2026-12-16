@@ -1,5 +1,5 @@
 // Grupo refs: refs, pr.labels e card.create do perfil — pack/ref do resolvedor, validação, card criado pelo script e brief com as regras.
-import { afterAll, describe, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Rig, checkText, readJson, writeJson } from "./lib/rig";
 
@@ -38,6 +38,19 @@ describe("refs", () => {
     out += `$ hades agent ${args}\n${a.out}rc=${a.rc}\n${readFileSync(`${pk}/bin/calls.log`, "utf8")}`;
     checkText("refs.txt", r.norm(out));
     checkText("refs-brief.md", r.norm(readFileSync(`${r.T}/agents/impl-r/.design-sync-reports/brief.md`, "utf8")));
+  });
+
+  test("card.titleFormat e branch com o card novo", () => {
+    writeFileSync(`${pk}/bin/card-create-778.sh`, "#!/usr/bin/env bash\necho SOFTWARE-778\n");
+    chmodSync(`${pk}/bin/card-create-778.sh`, 0o755);
+    const p = readJson(`${pk}/profile.json`);
+    p.card = { ...p.card, create: "bin/card-create-778.sh", titleFormat: "{{CARD}} : descrição" };
+    writeJson(`${pk}/profile.json`, p);
+    const args = "new impl-v --role impl --branch svc/feat/SOFTWARE-NOVO-y --new-card Titulo --tags a --desc D";
+    const a = r.agent(args.split(" "), { env: PK });
+    expect(`${a.out}rc=${a.rc}`).toEndWith("rc=0");
+    expect(readJson(`${r.T}/work/example__monorepo/orchestration/agents/impl-v.json`).branch).toBe("svc/feat/SOFTWARE-778-y");
+    expect(readFileSync(`${r.T}/agents/impl-v/.design-sync-reports/brief.md`, "utf8")).toContain("Título da PR: `SOFTWARE-778 : descrição`");
   });
 
   test("refs-nocard.txt", () => {

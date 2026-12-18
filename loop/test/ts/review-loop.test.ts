@@ -17,14 +17,14 @@ const T0 = Date.parse("2026-11-04T12:00:00Z");
 const MIN = 60_000;
 let seq = 0;
 
-const pr = (number: number, headOid: string, extra: Partial<Candidate> = {}): Candidate => ({ number, headOid, isDraft: false, state: "OPEN", author: "outra", title: `PR ${number}`, ...extra });
+const pr = (number: number, headOid: string, extra: Partial<Candidate> = {}): Candidate => ({ number, headOid, isDraft: false, state: "OPEN", author: "outra", title: `PR ${number}`, reviewers: [], ...extra });
 const finding = (code: string, file: string, sev: Finding["sev"] = "yellow", line = 10): Finding => ({ sev, code, file, line });
 const ok = (findings: Finding[] = [], reviewId = "99"): ReviewResult => ({
   ok: true, recordId: "r", headOid: undefined, reviewId, verdict: "yellow", posted: true, findings, costUsd: 0.5, tokens: 1000,
 });
 
 const opts = (extra: Partial<LoopOptions> = {}): LoopOptions => ({
-  everyMs: 30 * MIN, author: undefined, prs: [], max: undefined, deep: false, untilMs: undefined, rounds: 1, post: true, dryRun: false, note: undefined, wt: undefined, ...extra,
+  everyMs: 30 * MIN, author: undefined, prs: [], max: undefined, deep: false, untilMs: undefined, rounds: 1, post: true, dryRun: false, note: undefined, wt: undefined, drafts: false, skipReviewed: false, terminals: false, ...extra,
 });
 
 interface Rig {
@@ -131,14 +131,31 @@ describe("rodada do loop", () => {
   test("dado PR própria, rascunho e --max 1, quando planeja, então só a primeira elegível entra e as outras pulam com motivo", () => {
     const plan = planRound({
       candidates: [pr(1, "a", { author: "eu" }), pr(2, "b", { isDraft: true }), pr(3, "c"), pr(4, "d")],
-      states: new Map(), locked: new Map(), me: "eu", explicit: new Set(), max: 1,
+      states: new Map(), locked: new Map(), me: "eu", explicit: new Set(), max: 1, drafts: false, skipReviewed: false,
     });
     expect(plan.map((d) => `${d.pr}:${d.action === "pular" ? d.reason : "revisar"}`)).toEqual(["1:propria", "2:rascunho", "3:revisar", "4:adiada"]);
   });
 
   test("dado rascunho pedido com --pr, quando planeja, então entra", () => {
-    const plan = planRound({ candidates: [pr(2, "b", { isDraft: true })], states: new Map(), locked: new Map(), me: "eu", explicit: new Set([2]), max: undefined });
+    const plan = planRound({
+      candidates: [pr(2, "b", { isDraft: true })], states: new Map(), locked: new Map(), me: "eu", explicit: new Set([2]), max: undefined, drafts: false, skipReviewed: false,
+    });
     expect(plan[0]?.action).toBe("revisar");
+  });
+
+  test("dado --drafts no escopo por autor, quando planeja, então rascunho entra sem --pr", () => {
+    const plan = planRound({
+      candidates: [pr(2, "b", { isDraft: true })], states: new Map(), locked: new Map(), me: "eu", explicit: new Set(), max: undefined, drafts: true, skipReviewed: false,
+    });
+    expect(plan[0]?.action).toBe("revisar");
+  });
+
+  test("dado --skip-reviewed e PR com review meu, quando planeja, então pula mesmo com head novo; sem a flag, revisa", () => {
+    const candidates = [pr(5, "novo", { reviewers: ["outra-pessoa", "eu"] }), pr(6, "x", { reviewers: ["outra-pessoa"] })];
+    const states = new Map([[5, state(5, "velho")]]);
+    const base = { candidates, states, locked: new Map(), me: "eu", explicit: new Set<number>(), max: undefined, drafts: false };
+    expect(planRound({ ...base, skipReviewed: true }).map((d) => `${d.pr}:${d.action === "pular" ? d.reason : "revisar"}`)).toEqual(["5:ja-revisada", "6:revisar"]);
+    expect(planRound({ ...base, skipReviewed: false }).map((d) => `${d.pr}:${d.action === "pular" ? d.reason : "revisar"}`)).toEqual(["5:revisar", "6:revisar"]);
   });
 });
 
@@ -326,6 +343,10 @@ describe("argumentos", () => {
   test("lê escopo, cadência e paradas", () => {
     const o = parseLoopArgs(["--loop", "--every", "45m", "--pr", "7", "--pr=9", "--max", "2", "--deep", "--rounds", "3", "--until", "2026-11-04T18:00:00Z", "--no-post"], now, 0, 30);
     expect(o).toMatchObject({ everyMs: 45 * MIN, prs: [7, 9], max: 2, deep: true, rounds: 3, untilMs: Date.parse("2026-11-04T18:00:00Z"), post: false });
+  });
+  test("lê --drafts, --skip-reviewed e --terminals; sem elas, todas desligadas", () => {
+    expect(parseLoopArgs(["--author", "alguem", "--drafts", "--skip-reviewed", "--terminals"], now, 0, 30)).toMatchObject({ drafts: true, skipReviewed: true, terminals: true });
+    expect(parseLoopArgs(["--author", "alguem"], now, 0, 30)).toMatchObject({ drafts: false, skipReviewed: false, terminals: false });
   });
   test("padrão da cadência vem da configuração", () => {
     expect(parseLoopArgs(["--loop"], now, 0, 20).everyMs).toBe(20 * MIN);

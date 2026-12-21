@@ -102,6 +102,24 @@ describe("hades panel action", () => {
     expect(existsSync(argvLog)).toBe(false);
   });
 
+  test("review-loop: os args passam pela parseLoopArgs da CLI, ganham o --wt do painel e viram um job que não é exclusivo", () => {
+    mkdirSync(join(root, "wt"), { recursive: true });
+    const { rc, json } = action("review-loop", 'args=["--author","alguem","--max","2","--no-post"]');
+    expect(rc).toBe(0);
+    expect(json.exclusive).toBe(false);
+    expect(json.title).toBe("Loop de revisão --author alguem --max 2 --no-post");
+    const meta = JSON.parse(readFileSync(join(jobsDir(), `${json.job as string}.json`), "utf8"));
+    expect(meta.action).toBe("review-loop");
+    expect(meta.cmd).toEndWith(`review --loop --author alguem --max 2 --no-post --wt ${join(root, "wt")}`);
+  });
+
+  test("review-loop: --author com --pr é recusado com a mensagem da CLI, sem lançar", () => {
+    const { rc, json } = action("review-loop", 'args=["--author","alguem","--pr","7"]');
+    expect(rc).toBe(1);
+    expect(json.error).toBe("--author e --pr não se combinam: o escopo é um ou outro");
+    expect(existsSync(argvLog)).toBe(false);
+  });
+
   test("exclusiva com outra exclusiva rodando: ambiente ocupado", () => {
     mkdirSync(jobsDir(), { recursive: true });
     const id = "20261123-100000-abcd";

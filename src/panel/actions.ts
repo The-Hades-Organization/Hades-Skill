@@ -7,6 +7,7 @@ import { managerKind, type ServiceManagerKind } from "../lib/service-manager.ts"
 import type { PanelEnv } from "./env.ts";
 import { shlexJoin as q, shlexQuote } from "./exec.ts";
 import { BadRequest } from "./http.ts";
+import { loopLaunch } from "./reviews-loop.ts";
 import type { Plugin } from "./plugin.ts";
 import { serviceCatalog, listFile } from "./system.ts";
 
@@ -210,6 +211,12 @@ export async function buildAction(ctx: ActionContext, body: Dict): Promise<Built
       `/${cmd} #${pr} · ${model} · ${effort}${post ? " · publica" : ""}`,
       q(cli("review", "--wt", env.worktree, "--pr", pr, "--cmd", cmd, "--model", model, "--effort", effort, ...(post ? ["--post"] : []))),
     );
+  }
+  if (a === "review-loop") {
+    // o loop é a CLI num job (sobrevive ao painel, log em Execuções); a validação é a da CLI, e ela valida de novo ao rodar
+    const { args, post } = loopLaunch(body, env.worktree, { dryRun: false });
+    const shown = args.filter((x, i) => !(x === "--wt" && args[i + 1] === env.worktree) && !(args[i - 1] === "--wt" && x === env.worktree));
+    return built(`Loop de revisão${shown.length ? ` ${shown.join(" ")}` : ""}${post ? " · publica" : ""}`, q(cli("review", "--loop", ...args)));
   }
   if (a === "doctor") {
     // --json grava o quadro que o card Diagnóstico lê (GET /api/doctor); o texto do log é o mesmo diagnóstico, por escrito

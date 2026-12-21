@@ -213,9 +213,14 @@ aprova nem pede mudanças. `--no-post` só guarda os relatórios locais.
 - **Parada.** `--rounds N`, `--until` (`HH:MM` no fuso do dono, já passada vale amanhã; ou instante ISO com fuso), `hades review
   loop stop` (o loop acorda em até ~2 s, e a revisão em curso termina antes) e sozinho com escopo vazio (nenhuma PR aberta).
   `hades review loop status` mostra o estado. Rodada pausada ou com falha na busca não conta em `--rounds`.
+- **Status.** `status.json` leva `state`, `pid`, `since`, `round`, `nextAt`, `reason` e `args`: as opções do loop de volta em
+  argumentos da CLI (`loopArgsOf`, `--until` já resolvido em ISO), para o painel mostrar com o que o loop em curso foi iniciado.
+  Status gravado antes do `args` segue válido sem ele.
+- **Painel.** Revisões → Loop de revisão inicia o loop com as mesmas opções (um job que roda esta CLI), simula a rodada com
+  `--dry-run` e pede a parada; contrato em `reference/panel.md` §Revisões › Loop de revisão.
 - **Custo.** Antes de cada rodada mede as janelas (`reference/limites.md`): passou de `HADES_REVIEW_LOOP_PAUSE_FIVE_PCT` (85) ou
   `HADES_REVIEW_LOOP_PAUSE_SEVEN_PCT` (90), o loop pausa, avisa uma vez por janela e renovação (`notify` evento `agent`) e confere
-  de novo a cada `--every`, retomando sozinho. Sem coleta ligada, não pausa. O painel (Revisões → Loop de revisão) mostra o
-  estado e, por rodada, o custo, os tokens e o % das janelas.
+  de novo a cada `--every`, retomando sozinho. Sem coleta ligada, não pausa. O painel (Revisões → Loop de revisão) mostra,
+  por rodada, o custo, os tokens e o % das janelas.
 - **`--dry-run`** imprime o plano da rodada (`#7 revisar (head novo …) · #8 pular: head igual …`) e sai: sem lock, estado, canvas
   nem revisão.

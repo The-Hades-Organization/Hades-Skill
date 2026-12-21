@@ -1,9 +1,9 @@
 /* Página Revisões (#/reviews): usa a base (ui/app.js) pelo HadesCore e se registra pelo registerPage dela.
  * O formulário no topo (PRs à esquerda, como revisar à direita); as revisões em curso como fios; o histórico como lista. */
 (() => {
-const { useState, useEffect, useCallback, useId, I, cn, dur, post, getJSON, Button, Badge, Card, CardHeader, CardContent, Switch,
+const { useState, useEffect, useCallback, useId, useRef, I, cn, dur, post, getJSON, Button, Badge, Card, CardHeader, CardContent, Switch,
   Field, Skeleton, Mono, Tip, Empty, Sheet, useApp, ago, Segmented, PrPicker, renderMd, modelLabel, Loading, Fio,
-  LinhaDeEstado, useTourPreview, ExampleSeal } = HadesCore;
+  LinhaDeEstado, useTourPreview, ExampleSeal, Input, CopyButton, errDesc } = HadesCore;
 
 const REVIEW_CMD = { 'review-pr': ['/review-pr', 'Uma sessão revisa sozinha. Rápido e barato.'],
   'review-agents': ['/review-agents', 'Subagentes review-* em paralelo, depois a coerência. Mais profundo e bem mais caro.'] };
@@ -103,22 +103,198 @@ function ComoRevisar({ cmd, setCmd, model, setModel, effort, setEffort, postGh, 
 
 // Loop de revisão (`hades review --loop`): o status e as últimas rodadas vêm de /api/reviews/loop. O consumo é o equivalente em
 // API que cada revisão gravou, e o % das janelas de 5 h e semanal é o medido antes e depois da rodada (sem coleta, não aparece).
+// Iniciar é a ação `review-loop` (um job que roda a CLI); Simular roda `--dry-run` e mostra o plano; Parar grava o pedido.
+// O formulário e a validação vêm de review-loop-logic.tsx (window.ReviewLoopLogic), o mesmo arquivo que o teste usa.
+const RL = window.ReviewLoopLogic;
 const rodadaDe = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)} ${iso.slice(11, 16)}Z`;
 const JANELA = { five: '5 h', seven: 'semana' };
 const LOOP_OUTCOME = { revisada: 'revisou', 'sem-mudanca': 'sem mudança', pausada: 'pausada pelo limite de uso', 'escopo-vazio': 'escopo vazio', erro: 'falha na busca' };
+const LOOP_STOP = { rodadas: 'atingiu o número de rodadas', ate: 'passou do horário de parada', comando: 'parado pelo comando', 'escopo-vazio': 'nenhuma PR aberta no escopo' };
 function estadoDoLoop(loop) {
   const st = loop.status;
-  if (!loop.active) return st && st.reason ? `parado (${st.reason})` : 'parado';
+  if (!loop.active) return st && st.reason ? `parado (${LOOP_STOP[st.reason] || LOOP_OUTCOME[st.reason] || st.reason})` : 'parado';
   if (st && st.state === 'pausada') return 'pausado pelo limite de uso' + (st.nextAt ? `, confere de novo às ${st.nextAt.slice(11, 16)}Z` : '');
-  return st && st.nextAt ? `rodando, próxima rodada às ${st.nextAt.slice(11, 16)}Z` : 'rodando';
+  return st && st.nextAt ? `dormindo até ${st.nextAt.slice(11, 16)}Z (rodada ${st.round + 1})` : st ? `rodando a rodada ${st.round}` : 'rodando';
 }
 const usoDaRodada = (u) => Object.entries(u || {}).filter(([, v]) => v && v.before != null).map(([j, v]) => `${JANELA[j] || j} ${v.before}%→${v.after == null ? '?' : v.after + '%'}`).join(' · ');
 
-function LoopDeRevisao({ loop }) {
+// rótulo, controle e a linha de ajuda ou de erro; o erro é anunciado e liga ao campo por aria-describedby
+function CampoDoLoop({ label, hint, error, children }) {
+  const id = useId();
+  return <div className="grid min-w-0 gap-1.5">
+    <label htmlFor={id} className="t-label text-muted-foreground">{label}</label>
+    {children({ id, 'aria-invalid': error ? true : undefined, 'aria-describedby': id + '-d' })}
+    <span id={id + '-d'} className={cn('t-meta', error ? 'text-bad' : 'text-muted-foreground')} role={error ? 'alert' : undefined}>
+      {error || hint || '\u00a0'}
+    </span>
+  </div>;
+}
+
+const LoopSwitch = ({ label, hint, checked, onChange, disabled }) => <Field label={label} hint={hint}>
+  <Switch checked={checked} onChange={onChange} label={label} disabled={disabled} />
+</Field>;
+
+const ESCOPO = [{ value: 'requested', label: 'Pedidas a mim' }, { value: 'author', label: 'De um autor' }, { value: 'prs', label: 'PRs escolhidas' }];
+
+function FormularioDoLoop({ defaults, example, onStarted, onCancel }) {
+  const { toast, confirm, openJob } = useApp();
+  const [f, setF] = useState(() => RL.initial());
+  const [tocado, setTocado] = useState(false);
+  const [busy, setBusy] = useState(null);
+  const [plano, setPlano] = useState(null);
+  const caixa = useRef(null);
+  // quem abriu pelo teclado continua no formulário: o foco vai ao escopo
+  useEffect(() => { caixa.current?.querySelector('[role=tab][aria-selected=true], [role=tab], input')?.focus(); }, []);
+  const put = (k) => (v) => { setF((x) => ({ ...x, [k]: v })); setPlano(null); };
+  const txt = (k) => (e) => put(k)(e.target.value);
+  const errors = RL.validate(f);
+  const erros = Object.keys(errors).length;
+  // erro só depois de o dono mexer no campo ou tentar iniciar: o formulário não nasce vermelho
+  const err = (k) => (tocado || f[k] ? errors[k] : undefined);
+  const args = RL.argsOf(f);
+  const every = f.every.trim() || (defaults ? `${defaults.everyMin}m` : 'o padrão');
+  const run = async (dryRun) => {
+    setTocado(true);
+    if (erros) return;
+    if (!dryRun && f.post && !(await confirm({ title: 'Iniciar o loop e publicar?', icon: I.Send, confirmLabel: 'Iniciar e publicar',
+      description: `Revisa ${RL.scopeText(f)} a cada ${every} e publica um review por PR (só comentário, nunca aprova nem pede mudanças) a cada head novo, até você parar.\n\n${RL.preview(args)}` }))) return;
+    setBusy(dryRun ? 'dry' : 'start');
+    try {
+      if (dryRun) setPlano(await post('/api/reviews/loop/dry-run', { args }));
+      else {
+        const r = await post('/api/action', { action: 'review-loop', args });
+        toast({ kind: 'busy', title: 'Loop de revisão iniciado', desc: `${RL.scopeText(f)}, a cada ${every}.`, action: { label: 'Ver execução', icon: I.SquareTerminal, onClick: () => openJob(r.job) } });
+        onStarted();
+      }
+    } catch (e) {
+      if (dryRun) setPlano({ error: errDesc(e) });
+      else toast({ kind: 'bad', title: 'Não foi possível iniciar o loop', desc: errDesc(e) });
+    } finally { setBusy(null); }
+  };
+  return <form ref={caixa} className="grid gap-5" aria-label="Iniciar o loop de revisão" onSubmit={(e) => { e.preventDefault(); run(false); }}>
+    <div className="grid gap-x-8 gap-y-5 lg:grid-cols-2">
+      <div className="grid content-start gap-4">
+        <Opcao label="O que revisar">
+          <Segmented label="Escopo do loop" value={f.scope} onChange={put('scope')} items={ESCOPO} className="justify-self-start" />
+        </Opcao>
+        {f.scope === 'author' ? <CampoDoLoop label="Autor (--author)" hint="Login do GitHub; PR sua é sempre pulada." error={err('author')}>
+          {(a) => <Input {...a} value={f.author} onChange={txt('author')} placeholder="login" autoComplete="off" spellCheck={false} />}
+        </CampoDoLoop> : f.scope === 'prs' ? <CampoDoLoop label="PRs (--pr)" hint="Números separados por espaço; rascunho entra." error={err('prs')}>
+          {(a) => <Input {...a} value={f.prs} onChange={txt('prs')} placeholder="12 34" inputMode="numeric" autoComplete="off" />}
+        </CampoDoLoop> : <p className="t-meta text-muted-foreground">As PRs abertas com revisão pedida a você (review-requested:@me).</p>}
+        <div className="border-t">
+          <LoopSwitch label="Publicar nas PRs" hint="Um review por head novo, só comentário. Desligado (--no-post): o relatório fica só aqui." checked={f.post} onChange={put('post')} />
+          <LoopSwitch label="Revisão profunda (--deep)" hint="/review-agents: subagentes em paralelo. Bem mais caro." checked={f.deep} onChange={put('deep')} />
+          <LoopSwitch label="Incluir rascunhos (--drafts)" hint={f.scope === 'prs' ? 'Com PRs escolhidas, rascunho já entra.' : 'Rascunho do escopo também é revisado.'} checked={f.drafts && f.scope !== 'prs'} onChange={put('drafts')} disabled={f.scope === 'prs'} />
+          <LoopSwitch label="Pular as que já revisei (--skip-reviewed)" hint="PR com review seu, em qualquer head, fica de fora." checked={f.skipReviewed} onChange={put('skipReviewed')} />
+        </div>
+      </div>
+      <div className="grid content-start gap-4">
+        <div className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
+          <CampoDoLoop label="Intervalo (--every)" hint={`Padrão ${defaults ? defaults.everyMin + 'm' : 'das Configurações'}; de 1m a 24h.`} error={err('every')}>
+            {(a) => <Input {...a} value={f.every} onChange={txt('every')} placeholder={defaults ? `${defaults.everyMin}m` : '30m'} autoComplete="off" spellCheck={false} />}
+          </CampoDoLoop>
+          <CampoDoLoop label="Máximo por rodada (--max)" hint="O excedente fica para a próxima." error={err('max')}>
+            {(a) => <Input {...a} value={f.max} onChange={txt('max')} placeholder="sem limite" inputMode="numeric" autoComplete="off" />}
+          </CampoDoLoop>
+          <CampoDoLoop label="Parar às (--until)" hint="HH:MM no fuso desta máquina, ou data ISO." error={err('until')}>
+            {(a) => <Input {...a} value={f.until} onChange={txt('until')} placeholder="sem horário" autoComplete="off" spellCheck={false} />}
+          </CampoDoLoop>
+          <CampoDoLoop label="Parar após (--rounds)" hint="Rodadas com revisão ou sem mudança." error={err('rounds')}>
+            {(a) => <Input {...a} value={f.rounds} onChange={txt('rounds')} placeholder="sem limite" inputMode="numeric" autoComplete="off" />}
+          </CampoDoLoop>
+        </div>
+        <details className="group border-t pt-3">
+          <summary className="flex cursor-pointer items-center gap-1.5 t-label text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+            <I.ChevronRight className="size-4 transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
+            Avançado
+          </summary>
+          <div className="mt-3 grid gap-4">
+            <CampoDoLoop label="Nota do canvas (--note)" hint="O resumo de cada rodada vai para esta nota do Argos." error={err('note')}>
+              {(a) => <Input {...a} value={f.note} onChange={txt('note')} placeholder="nome da nota" autoComplete="off" />}
+            </CampoDoLoop>
+            <CampoDoLoop label="Clone (--wt)" hint="Outro clone do repositório. O card mostra só o loop do worktree do painel." error={err('wt')}>
+              {(a) => <Input {...a} value={f.wt} onChange={txt('wt')} placeholder={defaults?.worktree || 'worktree do painel'} autoComplete="off" spellCheck={false} />}
+            </CampoDoLoop>
+            <div className="border-t">
+              <LoopSwitch label="Terminais do herdr-core (--terminals)" hint="Só vale com o loop num terminal do herdr-core; iniciado daqui, avisa e revisa sem terminal." checked={f.terminals} onChange={put('terminals')} />
+            </div>
+          </div>
+        </details>
+      </div>
+    </div>
+    <div className="grid gap-1.5">
+      <span className="t-label text-muted-foreground">Comando</span>
+      <div className="flex min-w-0 items-start gap-1 bg-muted px-3 py-2">
+        <code className="min-w-0 flex-1 break-all t-code">{RL.preview(args)}</code>
+        <CopyButton text={RL.preview(args)} label="Copiar o comando" />
+      </div>
+    </div>
+    {plano ? <div className="grid gap-1.5" aria-live="polite">
+      <div className="flex items-center gap-2">
+        <span className="t-label">Simulação</span>
+        {plano.error ? <Badge variant="bad" icon={I.CircleX}>Recusada</Badge> : plano.timedOut ? <Badge variant="warn">Tempo esgotado</Badge> : plano.rc === 0 ? <Badge variant="ok" icon={I.CircleCheck}>Plano da rodada</Badge> : <Badge variant="bad" icon={I.CircleX}>{`Saiu com ${plano.rc}`}</Badge>}
+        <Button variant="ghost" size="xs" className="ml-auto" onClick={() => setPlano(null)}>Fechar</Button>
+      </div>
+      <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words bg-term p-2.5 t-code text-term-foreground scrollbar-thin">{plano.error || plano.output || 'A CLI não imprimiu nada.'}</pre>
+    </div> : null}
+    <div className="flex flex-wrap items-center gap-2" aria-live="polite">
+      <Button type="submit" icon={f.post ? I.Send : I.Repeat} loading={busy === 'start'} disabled={!!busy || example || (tocado && erros > 0)}>
+        {f.post ? 'Iniciar e publicar' : 'Iniciar o loop'}
+      </Button>
+      <Tip text="Roda uma rodada com --dry-run: busca as PRs e mostra o que revisaria e pularia, sem revisar nem publicar.">
+        <Button variant="outline" icon={I.ListChecks} loading={busy === 'dry'} disabled={!!busy || example || (tocado && erros > 0)} onClick={() => run(true)}>Simular</Button>
+      </Tip>
+      <Button variant="ghost" onClick={onCancel} disabled={busy === 'start'}>Cancelar</Button>
+      {tocado && erros ? <span className="t-meta text-bad">{erros === 1 ? 'Corrija o campo marcado.' : `Corrija os ${erros} campos marcados.`}</span> : null}
+    </div>
+  </form>;
+}
+
+function LoopDeRevisao({ loop, loopErr, reload, defaults, job, example }) {
+  const { toast, confirm, openJob } = useApp();
+  const [aberto, setAberto] = useState(false);
+  const [parando, setParando] = useState(false);
+  const active = !!loop?.active;
+  useEffect(() => { if (active) setAberto(false); if (!active) setParando(false); }, [active]);
+  const stop = async () => {
+    if (!(await confirm({ title: 'Parar o loop de revisão?', icon: I.CircleStop, confirmLabel: 'Parar o loop',
+      description: 'O loop encerra ao acordar, em poucos segundos; a revisão em curso termina antes. Nada já publicado é retirado.' }))) return;
+    setParando(true);
+    try {
+      await post('/api/reviews/loop/stop', {});
+      toast({ kind: 'ok', title: 'Parada pedida', desc: 'O loop encerra ao acordar.' });
+      setTimeout(reload, 2500);
+    } catch (e) { setParando(false); toast({ kind: 'bad', title: 'Não foi possível parar o loop', desc: errDesc(e) }); }
+  };
+  const summary = loop ? (parando && active ? 'parada pedida, encerra ao acordar' : estadoDoLoop(loop)) : undefined;
+  const action = !loop ? null : active ? <>
+    {job ? <Button variant="ghost" size="xs" icon={I.SquareTerminal} onClick={() => openJob(job.id)}>Ver a execução</Button> : null}
+    <Button variant="outline" size="sm" icon={I.CircleStop} loading={parando} disabled={example} onClick={stop}>Parar o loop</Button>
+  </> : aberto ? null : <Button variant="outline" size="sm" icon={I.Repeat} disabled={example} aria-expanded={aberto} onClick={() => setAberto(true)}>Iniciar o loop</Button>;
+  const st = loop?.status;
   return <Card data-tour-step-id="reviews-loop">
-    <CardHeader title="Loop de revisão" summary={estadoDoLoop(loop)} />
-    <CardContent>
-      {loop.rounds.length ? <ul className="-mt-2">
+    <CardHeader title="Loop de revisão" summary={summary} action={action} />
+    <CardContent className="grid gap-4">
+      {!loop ? loopErr ? <Empty icon={I.CircleX} title="Não foi possível ler o loop" tour={false}>
+        <span className="inline-flex flex-wrap items-baseline gap-x-3">
+          {loopErr}
+          <Button variant="link" size="xs" className="h-auto px-0" onClick={reload}>Tentar de novo</Button>
+        </span>
+      </Empty> : <div className="grid gap-2" aria-busy="true" aria-label="Carregando o loop">
+        <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="h-4 w-1/3" />
+      </div> : null}
+      {active ? <div className="grid gap-1.5">
+        <span className="t-label text-muted-foreground">{st?.since ? `Em curso desde ${rodadaDe(st.since)}${st.pid ? ` · pid ${st.pid}` : ''}` : 'Em curso'}</span>
+        {st?.args ? <div className="flex min-w-0 items-start gap-1 bg-muted px-3 py-2">
+          <code className="min-w-0 flex-1 break-all t-code">{RL.preview(st.args)}</code>
+          <CopyButton text={RL.preview(st.args)} label="Copiar o comando" />
+        </div> : <span className="t-meta text-muted-foreground">As opções não aparecem: o loop foi iniciado por uma versão que não as registrava.</span>}
+      </div> : null}
+      {loop && !active && aberto ? <FormularioDoLoop defaults={defaults} example={example} onCancel={() => setAberto(false)}
+        onStarted={() => { setAberto(false); setTimeout(reload, 1500); setTimeout(reload, 5000); }} /> : null}
+      {loop ? loop.rounds.length ? <ul className={cn('-mt-2', (active || aberto) && 'mt-0 border-t')}>
         {loop.rounds.map((g) => <li key={g.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b py-3 last:border-b-0">
           <Mono className="shrink-0 t-label">{'#' + g.round + ' · ' + rodadaDe(g.startedAt)}</Mono>
           <span className="min-w-0 flex-1 truncate t-body">{(LOOP_OUTCOME[g.outcome] || g.outcome) + (g.reviewed ? ` · ${plural(g.reviewed, 'PR revisada', 'PRs revisadas')}` : '') + (g.skipped ? ` · ${g.skipped} pulada${g.skipped > 1 ? 's' : ''}` : '')}</span>
@@ -126,7 +302,9 @@ function LoopDeRevisao({ loop }) {
             {[g.reviewed ? usd(g.costUsd) + ' · ' + tok(g.tokens) + ' tokens' : null, usoDaRodada(g.usage)].filter(Boolean).join(' · ')}
           </span>
         </li>)}
-      </ul> : <Empty icon={I.ScanSearch} title="Nenhuma rodada ainda">O loop grava uma linha por rodada assim que a primeira termina.</Empty>}
+      </ul> : aberto ? null : <Empty icon={I.Repeat} title={active ? 'Nenhuma rodada terminada ainda' : 'Nenhuma rodada ainda'}>
+        {active ? 'O loop grava uma linha por rodada assim que a primeira termina.' : 'O loop revisa de tempos em tempos as PRs do escopo que mudaram de head. Inicie aqui ou com /hades review --loop.'}
+      </Empty> : null}
     </CardContent>
   </Card>;
 }
@@ -228,7 +406,7 @@ function LinhaDoHistorico({ r, onReport, openJob, example }) {
   </li>;
 }
 
-function Reviews() {
+function Reviews({ d }) {
   const { toast, confirm, openJob } = useApp();
   // tour da página rodando: o histórico vem do exemplo; os padrões e a lista de PRs seguem reais
   const exemplo = useTourPreview('reviews');
@@ -243,9 +421,17 @@ function Reviews() {
   const [rep, setRep] = useState(null);
   const [visiveis, setVisiveis] = useState([]);
   const [loop, setLoop] = useState(null);
+  const [loopErr, setLoopErr] = useState(null);
+  const [loopDefaults, setLoopDefaults] = useState(null);
   const x = real && exemplo ? { ...real, items: exemplo.items } : real;
+  const loadLoop = useCallback(() => getJSON('/api/reviews/loop').then((l) => {
+    // painel antigo ou resposta fora do formato: tratado como erro de leitura, nunca exceção na página
+    if (!l || !Array.isArray(l.rounds)) throw new Error(l?.error || 'resposta sem as rodadas');
+    setLoop(l); setLoopErr(null);
+  }).catch((e) => setLoopErr(e.message || 'falha na leitura')), []);
+  useEffect(() => { getJSON('/api/reviews/loop/defaults').then((v) => { if (v && v.everyMin) setLoopDefaults(v); }).catch(() => {}); }, []);
   const load = useCallback(() => {
-    getJSON('/api/reviews/loop').then(setLoop).catch(() => setLoop(null));
+    loadLoop();
     return getJSON('/api/reviews').then((r) => { setReal(r); setErr(null); }).catch((e) => setErr(e.message));
   }, []);
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, [load]);
@@ -300,7 +486,8 @@ function Reviews() {
         postGh={postGh} setPostGh={setPostGh} nums={nums} busy={busy} launch={launch} example={!!exemplo} maxParallel={x.maxParallel} rodando={running.length} />
     </div>
     {running.length ? <EmCurso list={running} openJob={openJob} /> : null}
-    {loop && (loop.active || loop.rounds.length) ? <LoopDeRevisao loop={loop} /> : null}
+    <LoopDeRevisao loop={loop} loopErr={loopErr} reload={loadLoop} defaults={loopDefaults} example={!!exemplo}
+      job={(d?.jobs || []).find((j) => j.action === 'review-loop' && j.state === 'rodando')} />
     <Card data-tour-step-id="reviews-historico">
       <CardHeader title="Histórico" summary={past.length ? '20 mais recentes' : undefined} />
       <CardContent>

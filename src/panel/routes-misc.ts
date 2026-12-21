@@ -16,7 +16,7 @@ import type { Job, Jobs } from "./jobs.ts";
 import { pyStr } from "./actions.ts";
 import { serviceCatalog } from "./system.ts";
 import { createJournalRoutes, type JournalRoutes } from "./journal.ts";
-import { createReviewsLoop } from "./reviews-loop.ts";
+import { createReviewsLoop, type ReviewsLoop } from "./reviews-loop.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -73,6 +73,8 @@ export interface Misc {
   journal: JournalRoutes;
   reviews(): Promise<Dict>;
   reviewsLoop(): Dict;
+  /** Simulação, parada e padrões do loop de revisão (iniciar é a ação `review-loop`). */
+  reviewLoop: ReviewsLoop;
   reviewReport(id: string): Dict;
   onboardStatus(quick: boolean): Promise<unknown>;
   onboardApply(body: Dict, remote: boolean): Promise<Dict>;
@@ -307,11 +309,13 @@ export function createMisc(deps: MiscDeps): Misc {
     return { job: await jobs.launch("onboard", `Onboarding: ${step[2]}`, shlexJoin(["bash", join(env.dir, "onboard.sh"), "run", sid]), false) };
   }
 
+  const reviewLoop = createReviewsLoop(env);
   return {
     logSources, readLog, diskStatus, diskPreview,
     notifyStatus: async (remote) => parseOrEmpty((await notifyRun(!remote)).stdout),
     notifyQr, usage, limits, reviews, reviewReport, onboardStatus, onboardApply,
-    reviewsLoop: () => createReviewsLoop(env).overview(),
+    reviewsLoop: () => reviewLoop.overview(),
+    reviewLoop,
     journal: createJournalRoutes(),
   };
 }

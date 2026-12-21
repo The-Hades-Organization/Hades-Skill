@@ -48,7 +48,7 @@ Os subcomandos vêm agrupados por área. Coluna "Shim": `kit/<arquivo>` é um sh
 | `pr-set [--heads]` | conjunto de PRs da `hades/local` (`$D/prs.list`) em ordem topológica | — |
 | `usage [--days N] [--json] [--baseline]` | consumo de tokens por papel de sessão (custo equivalente de API, polling, reescrita de contexto) e, ao lado do US$, `% 5h` e `% semana` estimados pela calibração mais o % medido das janelas; grava `~/.claude/hades/usage/`; sessão e agente acima do teto de contexto do papel ganham `ctxCap`/`overCap` e o relatório, `overCap[]` (só as principais, maior excesso primeiro); a saída de texto lista "acima do teto de contexto"; o relatório separa sessões reaproveitadas (`clears`, continuou depois do `DONE` ou reaberta depois dele) das novas em `reuse {reused, fresh}`, com turnos e custo de cada lado, e a página Consumo mostra o mesmo | — |
 | `usage sample [--quiet]` | comando do `statusLine`: lê o JSON do Claude Code no stdin e grava o % das janelas de 5 h e semanal em `~/.claude/hades/limits/samples.jsonl` (`reference/limites.md`) | — |
-| `guard [context <cwd>]` · `guard register` | hook PreToolUse/PostToolUse (JSON no stdin) e o registro dele no `settings.json` (abaixo) | — |
+| `guard [context <cwd>]` · `guard register` · `guard unregister` | hook PreToolUse/PostToolUse (JSON no stdin), o registro dele no `settings.json` (abaixo) e a retirada (só as entradas da Hades) | — |
 
 Notas do `agent`:
 - `status --compact [<nome>]`: uma linha por agente, sem cabeçalho e sem consultar o GitHub: `nome herdr fase evento pr ctx custo`
@@ -66,6 +66,7 @@ Notas do `agent`:
 | Subcomando | O que faz | Shim |
 |---|---|---|
 | `install` | instala o kit em `$HADES_DATA` e prepara o worktree (detalhe em §install abaixo) | `kit/install.sh` (casca) |
+| `uninstall [--dir <$D>] [--purge] [--yes]` | desfaz o install de uma instância; sem `--yes` só mostra o plano (detalhe em §uninstall abaixo) | `kit/uninstall.sh` (casca) |
 | `prs show\|set\|add\|remove\|reset` | edita e mostra o `prs.list` | `kit/prs.sh` |
 | `logrotate [--dry-run] [--json]` | rotação dos logs por copiar + truncar | — |
 | `linger sync\|state` | linger do systemd para o painel em modo boot | `kit/linger.sh` |
@@ -126,6 +127,26 @@ Notas do `agent`:
 - `env.sh`, slice, overlay do `env.pack`, portas por bind, hook e registro das instâncias.
 
 O cabeçalho de `src/commands/install.ts` tem o contrato inteiro. A entrada documentada segue sendo o `kit/install.sh`: uma casca que só confere o Bun pelo registro e faz `exec` aqui, porque roda antes de haver Bun.
+
+## uninstall
+
+`hades uninstall` (entrada `kit/uninstall.sh`, que roda da pasta da skill, nunca do `$D`) desfaz o install de uma
+instância. Sem `--yes` só imprime o plano e o que fica; nada muda. A lógica está em `src/lib/uninstall.ts`.
+
+| Sai | Quando |
+|---|---|
+| units e timers `<HU>-*` (parados e desligados; o timer antes do serviço), transitórios no ar, o arquivo da slice e o `daemon-reload` | sempre (a slice não é parada: gates de outras sessões podem rodar nela) |
+| containers do projeto compose `<HPROJ>` (`down --remove-orphans`) | sempre; os volumes só com `--purge` |
+| linger | só o que o Hades ligou (`linger.mine`) e que nenhuma outra instância pede |
+| registro `~/.claude/hades/instances/*` e `instance` que apontam para o `$D` | sempre; com outra instância, a padrão passa para ela |
+| entradas da Hades no `~/.claude/settings.json` (`guard unregister`) | só na última instância; os outros hooks ficam |
+| `/hades` do Claude Code | só na última instância, e só se igual ao que o install grava |
+| worktree e a branch `hades/local` | só com `--purge`, só se o worktree está limpo e não é o clone principal |
+| `$D` (estado, logs, segredos, configurações) | só com `--purge`, só se tem `env.sh` e `kit.manifest` e não é a HOME, a skill nem o worktree |
+| `guard`, `limits`, `usage`, `work`, `launchd`, `instances`, `instance` em `~/.claude/hades` | só com `--purge` na última instância; `packs/` e `packs-draft/` são do dono e ficam |
+
+Nunca sai: a skill, o Bun, o alias e o `rerere` no `.git/config` do clone (podia estar ligado antes); o fim do plano
+imprime o comando de cada um. Um passo que falha não para os outros: avisa e sai 1 no fim.
 
 ## Lib comum (`src/lib/`)
 

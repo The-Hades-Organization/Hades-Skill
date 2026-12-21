@@ -122,6 +122,34 @@ export function parseLoopArgs(args: string[], now: Date, offsetMin: number, defa
   };
 }
 
+/** Duração no formato do `--every` (`1d`, `2h`, `45m`): a unidade maior que divide sem resto. */
+function everyText(ms: number): string {
+  if (ms % (24 * MS_HOUR) === 0) return `${ms / (24 * MS_HOUR)}d`;
+  if (ms % MS_HOUR === 0) return `${ms / MS_HOUR}h`;
+  return `${Math.round(ms / MS_MINUTE)}m`;
+}
+
+/**
+ * As opções de volta em argumentos da CLI, na ordem do USAGE: o `status.json` as guarda para o painel mostrar com o que o
+ * loop em curso foi iniciado. `--until` sai como instante ISO (o `HH:MM` já foi resolvido); `--dry-run` não sai (não grava status).
+ */
+export function loopArgsOf(o: LoopOptions): string[] {
+  const args = ["--every", everyText(o.everyMs)];
+  if (o.author !== undefined) args.push("--author", o.author);
+  for (const pr of o.prs) args.push("--pr", String(pr));
+  if (o.max !== undefined) args.push("--max", String(o.max));
+  if (o.deep) args.push("--deep");
+  if (o.untilMs !== undefined) args.push("--until", new Date(o.untilMs).toISOString().replace(/\.000Z$/, "Z"));
+  if (o.rounds !== undefined) args.push("--rounds", String(o.rounds));
+  if (o.drafts) args.push("--drafts");
+  if (o.skipReviewed) args.push("--skip-reviewed");
+  if (o.terminals) args.push("--terminals");
+  if (!o.post) args.push("--no-post");
+  if (o.note !== undefined) args.push("--note", o.note);
+  if (o.wt !== undefined) args.push("--wt", o.wt);
+  return args;
+}
+
 // ------------------------------------------------------------------ achados
 
 /** Linha `HADES-ACHADO: <red|yellow>|<aberto|novo>|<codigo>|<arquivo>|<linha>`: o que o revisor deixa em pé no head. */

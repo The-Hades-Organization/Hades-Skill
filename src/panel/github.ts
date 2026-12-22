@@ -34,6 +34,8 @@ interface Store {
 export interface GitHub {
   me(): Promise<string | null>;
   authors(): string[];
+  /** Tira um login dos recentes. O próprio login não sai (é a opção Minhas) e login fora do formato é recusado. */
+  removeAuthor(login: string): Promise<string[]>;
   prs(opts: { author: string; page: number; per: number; text: string; drafts: boolean; refresh: boolean }): Promise<Dict>;
 }
 
@@ -109,5 +111,15 @@ export function createGitHub(env: PanelEnv): GitHub {
     return { ...v, cachedAt: t, fromCache: false };
   }
 
-  return { me, authors: () => [...data.authors], prs };
+  async function removeAuthor(login: string): Promise<string[]> {
+    if (!AUTHOR.test(login) || login === "@me") throw new BadRequest("autor inválido");
+    // o GitHub não distingue maiúsculas em login; o próprio fica de fora mesmo digitado diferente
+    const mine = await me();
+    if (mine && mine.toLowerCase() === login.toLowerCase()) throw new BadRequest("o próprio login não sai dos recentes");
+    data.authors = data.authors.filter((a) => a !== login);
+    save();
+    return [...data.authors];
+  }
+
+  return { me, authors: () => [...data.authors], removeAuthor, prs };
 }

@@ -37,7 +37,7 @@ das flags.
 | `/hades deliver [<spec-id\|caminho>] [--allow-in-review] [--no-integration] [--max-iters N]` | spec → código → gates → `/review-agents` → PR (`reference/loop/deliver.md`) |
 | `/hades inbox [--pr N] [--no-integration] [--max-iters N]` | triagem e achados vivos das minhas PRs (`reference/loop/inbox.md`) |
 | `/hades review [--max N] [--author L] [--pr N] [--deep]` | revisa PRs de terceiros em paralelo e publica como comentário (`reference/loop/review.md`) |
-| `/hades review --loop [--every 30m] [--author L \| --pr N…] [--until H] [--rounds N]` | loop: de tempos em tempos revisa só as PRs de head novo, sem repetir achado (`reference/loop/review.md` §7) |
+| `/hades review --loop [--every 30m] [--author L \| --pr N…] [--until H] [--rounds N] [--drafts] [--skip-reviewed] [--terminals]` | loop: de tempos em tempos revisa só as PRs de head novo, sem repetir achado (`reference/loop/review.md` §7) |
 | `/hades cascade [--pr N]` · `/hades sweep [--pattern P]` | cascata da stack nos quatro sentidos (`reference/loop/cascade.md`) |
 | `/hades orchestrate [<objetivo>]` | papel de orquestrador: aloca agentes pelo herdr, escreve briefs, acompanha, audita e leva decisões ao dono (`reference/loop/orchestrate.md`) |
 | `/hades consolidate <PR>...` | PR de consolidação: originais entram por merge, gate uma vez, merge único na base (`reference/loop/consolidate.md`) |

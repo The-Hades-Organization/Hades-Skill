@@ -142,7 +142,7 @@ instância. Sem `--yes` só imprime o plano e o que fica; nada muda. A lógica e
 | entradas da Hades no `~/.claude/settings.json` (`guard unregister`) | só na última instância; os outros hooks ficam |
 | `/hades` do Claude Code | só na última instância, e só se igual ao que o install grava |
 | worktree e a branch `hades/local` | só com `--purge`, só se o worktree está limpo e não é o clone principal |
-| `$D` (estado, logs, segredos, configurações) | só com `--purge`, só se tem `env.sh` e `kit.manifest` e não é a HOME, a skill nem o worktree |
+| `$D` (estado, logs, segredos, configurações) | só com `--purge`, só se tem `env.sh` e `kit.manifest`, não é a HOME, a skill nem o worktree, e não contém nenhum deles, o clone, outro worktree do repositório, `~/.claude/hades` nem o `$D` de outra instância |
 | `guard`, `limits`, `usage`, `work`, `launchd`, `instances`, `instance` em `~/.claude/hades` | só com `--purge` na última instância; `packs/` e `packs-draft/` são do dono e ficam |
 
 Nunca sai: a skill, o Bun, o alias e o `rerere` no `.git/config` do clone (podia estar ligado antes); o fim do plano

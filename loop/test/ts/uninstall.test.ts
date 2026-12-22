@@ -239,6 +239,69 @@ describe("uninstall", () => {
     expect(mainPlan.kept.some((k) => k.includes("clone principal"))).toBe(true);
   });
 
+  test("--purge nunca apaga o $D que contém o worktree, com ou sem mudança", () => {
+    for (const dirty of [true, false]) {
+      const r = rig();
+      const main = join(T, `clone${(n += 1)}`);
+      const worktree = join(r.data, "wt");
+      run("git", ["init", "-q", "-b", "develop", main]);
+      run("git", ["-C", main, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base"]);
+      expect(run("git", ["-C", main, "worktree", "add", "-q", "-B", "hades/local", worktree]).status).toBe(0);
+      writeFileSync(join(r.data, "env.sh"), `W="${worktree}"\nHADES_ID=""\n`);
+      if (dirty) writeFileSync(join(worktree, "rascunho.txt"), "não commitado\n");
+      const plan = planUninstall(r.ctx, r.data, true);
+      applyPlan(plan, () => {});
+      expect(existsSync(join(worktree, "rascunho.txt"))).toBe(dirty);
+      expect(existsSync(join(r.data, "env.sh"))).toBe(true);
+      expect(plan.kept.some((k) => k.includes("contém") && k.includes(worktree))).toBe(true);
+      // sem o worktree lá dentro, rodar de novo termina o serviço
+      if (!dirty) {
+        applyPlan(planUninstall(r.ctx, r.data, true), () => {});
+        expect(existsSync(r.data)).toBe(false);
+      }
+    }
+  });
+
+  test("--purge nunca apaga o $D que contém o clone principal ou o $D de outra instância", () => {
+    const r = rig();
+    const main = join(r.data, "clone");
+    const worktree = join(r.home, "wt");
+    run("git", ["init", "-q", "-b", "develop", main]);
+    run("git", ["-C", main, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base"]);
+    expect(run("git", ["-C", main, "worktree", "add", "-q", "-B", "hades/local", worktree]).status).toBe(0);
+    writeFileSync(join(r.data, "env.sh"), `W="${worktree}"\nHADES_ID=""\n`);
+    applyPlan(planUninstall(r.ctx, r.data, true), () => {});
+    expect(existsSync(join(main, ".git"))).toBe(true);
+
+    const host = rig();
+    const other = join(host.data, "outra-data");
+    mkdirSync(other, { recursive: true });
+    writeFileSync(join(other, "env.sh"), 'HADES_ID="outra"\n');
+    writeFileSync(join(host.registry, "instances", "outra"), `${other}\n`);
+    applyPlan(planUninstall(host.ctx, host.data, true), () => {});
+    expect(existsSync(join(other, "env.sh"))).toBe(true);
+  });
+
+  test("--purge: volumes que o compose down -v já levou não viram aviso; os que sobraram saem", () => {
+    for (const survivors of [[], ["hades_avulso"]]) {
+      const r = rig();
+      let volumes = ["hades_pg", ...survivors];
+      const calls: string[] = [];
+      const exec: UninstallContext["exec"] = (command, args) => {
+        if (command !== "docker") return r.ctx.exec(command, args);
+        calls.push(args.join(" "));
+        if (args[0] === "ps") return { status: 0, stdout: "abc123\n" };
+        if (args[0] === "compose") volumes = survivors;
+        if (args[1] === "ls") return { status: 0, stdout: volumes.map((v) => `${v}\n`).join("") };
+        if (args[1] === "rm" && args.slice(2).some((v) => !volumes.includes(v))) return { status: 1, stdout: "" };
+        return { status: 0, stdout: "" };
+      };
+      const ctx = { ...r.ctx, exec };
+      expect(applyPlan(planUninstall(ctx, r.data, true), () => {})).toEqual([]);
+      expect(calls.filter((c) => c.startsWith("volume rm"))).toEqual(survivors.map((v) => `volume rm ${v}`));
+    }
+  });
+
   test("looksLikeDataDir recusa HOME, a skill, o worktree e pasta sem env.sh", () => {
     const r = rig();
     const ctx = { home: r.home, skillDir: SKILL };

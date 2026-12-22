@@ -143,7 +143,7 @@ describe("nota: rascunho ao desmontar", () => {
     await flushPromises(view);
     return view;
   };
-  const edit = (view: { settle(): void }, draft: string): void => {
+  const edit = (view: { readonly tree: Tree; settle(): void }, draft: string): void => {
     (view.tree.props.editor as { onEdit(d: string): void }).onEdit(draft);
     view.settle();
   };

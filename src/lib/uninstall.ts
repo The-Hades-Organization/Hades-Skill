@@ -4,7 +4,7 @@
 // worktree com mudança não commitada nunca sai. A skill, o Bun e o alias ficam: o desinstalador roda de dentro deles.
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { OURS, settingsFile, unregisterHook } from "./guard-register.ts";
 import { sameContent } from "./install-copy.ts";
 import { otherInstances } from "./install-instance.ts";
@@ -77,6 +77,19 @@ export function looksLikeDataDir(data: string, ctx: Pick<UninstallContext, "home
   if (real === "/" || real === realpathMissingOk(ctx.home) || real === realpathMissingOk(ctx.skillDir)) return false;
   if (worktree !== "" && real === realpathMissingOk(worktree)) return false;
   return isFile(join(data, "env.sh")) && (isFile(join(data, "kit.manifest")) || isFile(join(data, "kit.version")));
+}
+
+/** Os caminhos de `paths` que existem e estão dentro de `dir` (caminhos reais): apagar `dir` os levaria junto. */
+export function pathsInside(dir: string, paths: string[]): string[] {
+  const root = `${realpathMissingOk(dir)}${sep}`;
+  return paths.filter((p) => p !== "" && existsSync(p) && realpathMissingOk(p).startsWith(root));
+}
+
+/** Todo worktree do mesmo repositório que `worktree`, com o clone principal. */
+function repoWorktrees(ctx: UninstallContext, worktree: string): string[] {
+  if (worktree === "" || !isDir(worktree)) return [];
+  const listing = ctx.exec("git", ["-C", worktree, "worktree", "list", "--porcelain"]);
+  return listing.status === 0 ? [...listing.stdout.matchAll(/^worktree (.+)$/gm)].map((m) => m[1] ?? "") : [];
 }
 
 function unitSteps(ctx: UninstallContext, names: ReturnType<typeof instanceNames>, plan: Plan): void {
@@ -161,8 +174,13 @@ function dockerSteps(ctx: UninstallContext, project: string, purge: boolean, pla
   plan.steps.push({
     label: `apagar os volumes docker do projeto ${project}: ${names.join(", ")}`,
     apply: () => {
-      const r = ctx.exec("docker", ["volume", "rm", ...names]);
-      return r.status === 0 ? undefined : `docker volume rm falhou (volume em uso?): ${names.join(" ")}`;
+      // o `compose down -v` do passo anterior já pode ter levado todos: só sai o que ainda existe
+      const now = ctx.exec("docker", ["volume", "ls", "-q", "--filter", label]);
+      if (now.status !== 0) return `docker volume ls falhou; confira com docker volume ls --filter ${label}`;
+      const left = now.stdout.split("\n").map((v) => v.trim()).filter(Boolean);
+      if (left.length === 0) return undefined;
+      const r = ctx.exec("docker", ["volume", "rm", ...left]);
+      return r.status === 0 ? undefined : `docker volume rm falhou (volume em uso?): ${left.join(" ")}`;
     },
   });
 }
@@ -250,7 +268,10 @@ function worktreeSteps(ctx: UninstallContext, worktree: string, plan: Plan): voi
 
 function purgeSteps(ctx: UninstallContext, plan: Plan): void {
   worktreeSteps(ctx, plan.worktree, plan);
-  if (looksLikeDataDir(plan.data, ctx, plan.worktree)) {
+  const inside = pathsInside(plan.data, [...new Set([plan.worktree, ...repoWorktrees(ctx, plan.worktree), ctx.home, ctx.skillDir, ctx.registry, ...plan.others])]);
+  if (inside.length > 0) {
+    plan.kept.push(`pasta de dados ${plan.data}: contém ${inside.join(", ")}, que sairia junto; tire de lá e rode de novo com --dir ${plan.data} --purge`);
+  } else if (looksLikeDataDir(plan.data, ctx, plan.worktree)) {
     plan.steps.push({ label: `apagar a pasta de dados ${plan.data} (estado, logs, segredos e configurações)`, apply: () => (rmSync(plan.data, { recursive: true, force: true }), undefined) });
   } else if (existsSync(plan.data)) {
     plan.kept.push(`${plan.data}: não parece uma pasta de dados do Hades (sem env.sh e kit.manifest); apague à mão se for`);

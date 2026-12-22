@@ -1390,6 +1390,7 @@ const Caixa = ({ on }) => <span aria-hidden="true" className={cn('mt-px grid siz
 // (a trança da Branch e PRs usa para ter os títulos)
 function PrPicker({ sel, toggle, applied, inSet, onItems }) {
   const wide = useWide(768);
+  const { toast } = useApp();
   const [author, setAuthor] = useState(() => { try { return localStorage.getItem('panel-pr-author') ?? '@me'; } catch (e) { return '@me'; } });
   const [authorDraft, setAuthorDraft] = useState('');
   const [text, setText] = useState('');
@@ -1415,18 +1416,39 @@ function PrPicker({ sel, toggle, applied, inSet, onItems }) {
   // a lista de autores recentes é só sugestão: sem ela o filtro continua com Minhas, Todas e o login digitado
   useEffect(() => { try { localStorage.setItem('panel-pr-author', author); } catch (e) {} getJSON('/api/github/authors').then(setAuthors).catch(() => {}); }, [author]);
   const pages = data ? Math.max(1, Math.ceil(data.total / per)) : 1;
-  const opts = [{ value: '@me', label: 'Minhas' }, { value: '', label: 'Todas' }, ...authors.recent.filter((a) => a !== authors.me).slice(0, 6).map((a) => ({ value: a, label: a }))];
+  const recents = authors.recent.filter((a) => a !== authors.me).slice(0, 6);
+  const opts = [{ value: '@me', label: 'Minhas' }, { value: '', label: 'Todas' }, ...recents.map((a) => ({ value: a, label: a }))];
   if (!opts.some((o) => o.value === author)) opts.push({ value: author, label: author });
   const setA = (a) => { setAuthor(a); setPage(1); };
+  // o campo sempre mostra o login aplicado (vazio em Minhas e Todas); esvaziar e Enter, ou o ×, volta para Minhas
+  useEffect(() => { setAuthorDraft(author === '@me' || author === '' ? '' : author); }, [author]);
+  const clearAuthor = () => { setAuthorDraft(''); if (author !== '@me') setA('@me'); };
+  const dropRecent = async (a) => {
+    try {
+      setAuthors(await post('/api/github/authors/remove', { author: a }));
+      if (author === a) setA('@me');
+    } catch (e) { toast({ kind: 'bad', title: 'Não foi possível remover o autor', desc: errDesc(e) }); }
+  };
   const who = author === '@me' ? (authors.me || 'você') : author;
   return <div className="grid gap-4">
     <div className="grid gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <Choice wide={wide} label="Autor das PRs" value={author} onChange={setA} items={opts} />
-        <form className="max-md:flex-1" onSubmit={(e) => { e.preventDefault(); if (authorDraft.trim()) { setA(authorDraft.trim().replace(/^@(?!me$)/, '')); setAuthorDraft(''); } }}>
-          <Input icon={I.AtSign} className="md:w-44" aria-label="Outro autor (login do GitHub, Enter para filtrar)" placeholder="outro autor" value={authorDraft} onInput={(e) => setAuthorDraft(e.target.value)} />
+        <form className="max-md:flex-1" onSubmit={(e) => { e.preventDefault(); const next = authorDraft.trim().replace(/^@(?!me$)/, ''); if (next) setA(next); else clearAuthor(); }}>
+          <div className="relative">
+            <Input icon={I.AtSign} className={cn('md:w-44', authorDraft && 'pr-8')} aria-label="Outro autor (login do GitHub, Enter para filtrar; vazio volta para Minhas)" placeholder="outro autor" value={authorDraft} onInput={(e) => setAuthorDraft(e.target.value)} />
+            {authorDraft ? <button type="button" aria-label="Limpar autor e voltar para Minhas" onClick={clearAuthor} className="absolute right-1 top-1/2 grid size-6 -translate-y-1/2 cursor-pointer place-items-center text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:size-9">
+              <I.X className="size-3.5" aria-hidden="true" />
+            </button> : null}
+          </div>
         </form>
       </div>
+      {recents.length ? <div className="flex flex-wrap items-center gap-x-2 gap-y-1 t-meta text-muted-foreground">
+        <span>Remover dos recentes:</span>
+        {recents.map((a) => <button key={a} type="button" aria-label={`Remover ${a} dos recentes`} onClick={() => dropRecent(a)} className="inline-flex cursor-pointer items-center gap-1 px-1.5 py-0.5 outline-none hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-9">
+          {a}<I.X className="size-3" aria-hidden="true" />
+        </button>)}
+      </div> : null}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <form className="flex min-w-0 flex-1 basis-60" onSubmit={(e) => { e.preventDefault(); setText(textDraft); setPage(1); }}>
           <Input icon={I.Search} aria-label="Buscar no título (Enter para buscar)" placeholder="Buscar no título (Enter)" value={textDraft} onInput={(e) => setTextDraft(e.target.value)} />

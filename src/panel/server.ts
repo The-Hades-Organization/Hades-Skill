@@ -746,6 +746,11 @@ export async function startPanel(dir: string, port: number): Promise<Panel> {
         throw error;
       }
     }
+    if (path === "/api/github/authors/remove") {
+      const author = body.author;
+      if (typeof author !== "string") throw new BadRequest("autor inválido");
+      return send(200, { me: await github.me(), recent: await github.removeAuthor(author.trim()) });
+    }
     if (path === "/api/orchestration/publish") return send(200, orchestration.publishPage());
     if (path === "/api/herdr/act") return send(200, await herdrPage.act(body, remote));
     if (path === "/api/herdr/input") {

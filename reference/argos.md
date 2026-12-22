@@ -210,6 +210,17 @@ testada por `loop/test/ts/canvas-store.test.ts`. Sem dependência nova.
   página relê o documento, zera a pilha de desfazer e avisa por toast ("outra aba gravou antes"). Ao sair da aba
   (`pagehide`, aba escondida, desmontar a página) grava o que estiver na fila, com `keepalive` quando o corpo cabe nos 64 KiB.
   Se o documento não carrega, o canvas mostra o erro com "Tentar de novo" e a vista Lista continua.
+- **Trocar de menu não perde edição.** Ir para outra página do painel só desmonta o Argos (muda o hash; o `beforeunload`
+  não dispara), então a saída grava o que está em edição:
+  - **Nota:** o rascunho ainda não gravado vai para a rota ao desmontar (trocar de menu ou sair do viewport), sem esperar os
+    1200 ms; nota bloqueada não grava. Se esse envio falha, o rascunho volta ao editor na próxima montagem da nota.
+  - **Texto livre:** a edição aberta sem `blur` é aplicada ao desmontar (vazio apaga o nó, acima do teto recusa) e entra no
+    flush do canvas: o envio de saída espera um ciclo para a limpeza dos nós rodar antes.
+  - **Documento:** o gravador só é largado depois do envio de saída. Se ele não fecha, a edição mais nova e a base dela
+    ficam guardadas no escopo da página; ao voltar, a leitura espera o `PUT` em andamento, reaplica a edição sobre o
+    documento do servidor (`rebaseDoc`), agenda a gravação e avisa por toast ("Edição recuperada"). Falha ao reaplicar
+    também avisa. A guarda vale por canvas e só até a página recarregar (recarregar com edição pendente é do `beforeunload`).
+  - **Rascunhos** do balão do agente e do compositor sobrevivem à troca de menu (mesmo escopo de página; somem ao recarregar).
 - **Desfazer e refazer.** `Ctrl+Z` e `Ctrl+Shift+Z` (também na paleta e no menu do fundo, com condição). Valem para mover,
   redimensionar e as demais operações do `canvas-history`; o passo que aponta para um nó que já saiu do grafo é descartado.
   Dentro de campo de texto o `Ctrl+Z` é do campo (`inEditable: false`).

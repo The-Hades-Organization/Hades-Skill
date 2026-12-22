@@ -8,7 +8,7 @@ import { dirname, join, sep } from "node:path";
 import { isFile, readText } from "./fs.ts";
 
 /** Arquivos do kit que o install não copia (o install.sh e o skill-release.sh rodam da skill, o modelo do env.sh é lido de lá). */
-const KIT_NOT_COPIED = ["env.template.sh", "install.sh", "skill-release.sh"] as const;
+const KIT_NOT_COPIED = ["env.template.sh", "install.sh", "skill-release.sh", "uninstall.sh"] as const;
 /** Do env.pack: arquivo solto que não vai para o $D, e as pastas que ficam no pacote (textos e arquivos do post-install). */
 const PACK_NOT_COPIED_FILES = ["post-install.sh", "renamed.tsv"] as const;
 const PACK_NOT_COPIED_DIRS = ["assets", "reference"] as const;

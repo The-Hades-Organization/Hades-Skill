@@ -66,6 +66,7 @@ Obrigatórios: `schema`, `name` (igual à pasta), `identity`, `flow`. Exemplo m�
 | `commit.format` · `.regex` · `.footer` · `.coAuthor` | formato de commit | — |
 | `branch.format` · `.regex` · `.base` | formato da branch (texto para o uso), regex, ref de base do worktree | `origin/<flow.base>` |
 | `card.provider` · `.required` · `.idPattern` · `.newIdPattern` · `.example` | `clickup` · `github` · `none`; card obrigatório; regex dos IDs aceitos e do ID que nasce na branch; exemplo do uso | sem card |
+| `card.titleFormat` | molde do título da PR que o brief leva, com `{{CARD}}` no lugar do ID (ex.: `{{CARD}} : descrição`) | `{{CARD}} - [Módulo] Título` |
 | `card.create` | script do pacote (relativo a ele) que cria o card: `card-create.sh <título> <tags> <descrição>` imprime o ID; é o que `hades agent new --new-card` roda | `--new-card` recusa |
 | `thanatos.fixBranchPattern` · `.fixLabels` | ERE (sem caixa) da branch de fix de produção e labels da PR que a marcam; o `hades watch` sugere o post-mortem ao ver essa PR mergeada (`reference/thanatos.md`) | não sugere |
 | `pr.labels` | labels que a consolidação e o orquestrador aplicam à PR | nenhuma |

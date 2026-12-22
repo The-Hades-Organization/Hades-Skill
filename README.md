@@ -106,6 +106,18 @@ O `install.sh` também instala o comando `/hades` (`~/.claude/commands/hades.md`
 segredos já gravados. Várias instâncias convivem na mesma máquina, uma por projeto
 (`HADES_ID=<id> HADES_WT=<worktree> kit/install.sh`), cada uma com units, slice, compose e porta de painel próprias.
 
+### Desinstalar
+
+```bash
+cd <clone-do-projeto>
+~/.claude/skills/hades/kit/uninstall.sh            # só mostra o plano; nada muda
+~/.claude/skills/hades/kit/uninstall.sh --yes      # aplica
+~/.claude/skills/hades/kit/uninstall.sh --purge --yes   # também worktree, pasta de dados e estado
+```
+
+Desfaz o `install.sh` de uma instância; o que é da máquina inteira (hook e `/hades`) só sai com a última.
+O que fica e por quê, e as regras de segurança: [`reference/cli.md`](reference/cli.md) §uninstall.
+
 ### Atualizar
 
 ```bash

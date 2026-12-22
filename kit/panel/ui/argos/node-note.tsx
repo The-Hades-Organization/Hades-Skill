@@ -317,6 +317,8 @@ function makeArgosNodeNote() {
     /** Texto novo vindo de fora (agente), quando não há rascunho. */
     refresh(): void;
     conflict: Tree | null;
+    /** Avisa o dono do rascunho que a nota está bloqueada: a gravação de saída não escreve nela. */
+    setLocked(locked: boolean): void;
   }
 
   interface NoteCardProps {
@@ -359,6 +361,8 @@ function makeArgosNodeNote() {
       modes.set(name, next);
       setModeState(next);
     };
+
+    React.useEffect(() => { editor.setLocked(meta.locked); }, [editor.setLocked, meta.locked]);
 
     // gravação automática: o rascunho parado por AUTOSAVE_MS vai para a rota (bloqueada não grava)
     React.useEffect(() => {

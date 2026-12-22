@@ -362,24 +362,44 @@ function makeArgosTypesUser() {
     return "";
   }
 
+  /** Rascunho cuja gravação de saída falhou, por nota: a próxima montagem o devolve ao editor em vez de mostrar o texto velho. */
+  const unsavedDrafts = new Map<string, string>();
+
   function NoteCardHost(props: { id: string; name: string; agent?: string; client: NoteClient; model: UserModel; deps: UserTypesDeps }): Tree {
     const { name, client, deps } = props;
     const [state, setState] = React.useState<NoteState>(NOTE_INITIAL);
     const latest = React.useRef<NoteState>(NOTE_INITIAL);
     latest.current = state;
+    const locked = React.useRef(false);
     const alive = React.useRef(true);
     const dispatch = React.useCallback((action: NoteAction): void => {
       if (alive.current) setState((current) => noteReducer(current, action));
     }, []);
     const reload = React.useCallback((): void => {
       dispatch({ type: "load" });
-      void client.load(name).then((result) => dispatch({ type: "loaded", result }));
+      void client.load(name).then((result) => {
+        dispatch({ type: "loaded", result });
+        const kept = unsavedDrafts.get(name);
+        if (kept === undefined) return;
+        unsavedDrafts.delete(name);
+        if (result.ok && kept !== result.text) dispatch({ type: "edit", draft: kept });
+      });
     }, [client, name, dispatch]);
     React.useEffect(() => {
       alive.current = true;
       reload();
       return () => {
         alive.current = false;
+        // sair da página (ou do viewport) antes do prazo da gravação automática: o que foi digitado vai agora para a rota (a nota bloqueada não grava)
+        const left = latest.current;
+        if (locked.current || !isDirty(left)) return;
+        if (left.phase !== "ready") {
+          if (left.phase === "conflict" || left.phase === "failed") unsavedDrafts.set(name, left.draft);
+          return;
+        }
+        void client.save(name, left.draft, left.rev).then((result) => {
+          if (!result.ok) unsavedDrafts.set(name, left.draft);
+        });
       };
     }, [reload]);
     // texto novo escrito por fora (agente ligado): entra só se não há rascunho nem gravação em voo
@@ -413,6 +433,7 @@ function makeArgosTypesUser() {
       editor: {
         phase: state.phase, draft: state.draft, rev: state.rev, dirty: isDirty(state), status: noteStatus(state), error: state.code !== null && state.phase !== "conflict",
         onEdit: (draft: string) => dispatch({ type: "edit", draft }), onSave: () => send(latest.current.rev), refresh, conflict,
+        setLocked: (value: boolean) => { locked.current = value; },
       },
     });
   }
@@ -444,6 +465,18 @@ function makeArgosTypesUser() {
     const [editing, setEditing] = React.useState(false);
     const [draft, setDraft] = React.useState("");
     const [error, setError] = React.useState<string | null>(null);
+    /** A edição aberta, fora do estado de React: a limpeza da desmontagem não enxerga o último render. */
+    const pending = React.useRef<{ text: string; style: string; draft: string } | null>(null);
+    const apply = (decision: TextDecision): void => {
+      if (decision.kind === "update") deps.onTextChange?.(id, decision.data);
+      else if (decision.kind === "remove") deps.onRemove?.(id);
+    };
+    // o nó sai (troca de menu, sai do viewport) com a edição aberta e sem blur: aplica agora, para o texto entrar no flush do canvas
+    React.useEffect(() => () => {
+      const open = pending.current;
+      pending.current = null;
+      if (open) apply(decideText(model, open, open.draft));
+    }, []);
     let data: NoteModule.TextData | undefined;
     try {
       data = model.note.readTextData(props.data);
@@ -459,24 +492,33 @@ function makeArgosTypesUser() {
         setError(messageOf(decision.code));
         return;
       }
+      pending.current = null;
       setError(null);
       setEditing(false);
-      if (decision.kind === "update") deps.onTextChange?.(id, decision.data);
-      else if (decision.kind === "remove") deps.onRemove?.(id);
+      apply(decision);
     };
     const begin = (): void => {
       if (!editable) return;
       setDraft(current.text);
       setError(null);
       setEditing(true);
+      pending.current = { text: current.text, style: current.style, draft: current.text };
+    };
+    const cancel = (): void => {
+      pending.current = null;
+      setEditing(false);
+    };
+    const type = (value: string): void => {
+      setDraft(value);
+      if (pending.current) pending.current = { ...pending.current, draft: value };
     };
     if (editing) {
       return h("div", { className: "flex h-full flex-col" },
         h("textarea", {
           className: `h-full w-full resize-none bg-background p-1 text-foreground ${TEXT_CLASS[current.style] ?? ""}`, autoFocus: true, value: draft,
-          "aria-label": "Editar o texto", onChange: (event: { target: { value: string } }) => setDraft(event.target.value), onBlur: finish,
+          "aria-label": "Editar o texto", onChange: (event: { target: { value: string } }) => type(event.target.value), onBlur: finish,
           onKeyDown: (event: { key: string; ctrlKey?: boolean; metaKey?: boolean }) => {
-            if (event.key === "Escape") setEditing(false);
+            if (event.key === "Escape") cancel();
             else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) finish();
           },
         }),

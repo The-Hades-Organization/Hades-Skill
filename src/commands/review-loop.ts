@@ -13,7 +13,7 @@ import { chaves, medidas } from "../lib/limites-io.ts";
 import { hadesHome, selfCli } from "../lib/paths.ts";
 import { run, which } from "../lib/proc.ts";
 import {
-  asFindings, blockingOf, type Candidate, type Decision, type Finding, limitsReached, LoopArgError, type LoopOptions, newFindings,
+  asFindings, blockingOf, type Candidate, type Decision, type Finding, limitsReached, LoopArgError, loopArgsOf, type LoopOptions, newFindings,
   parseLoopArgs, type Pause, pauseText, planRound, priorContext, type PrState, type RoundRecord, roundSummary, scopeEmpty, SKIP_TEXT,
   STOP_TEXT, type StopReason, stopBefore,
 } from "../lib/review-loop.ts";
@@ -38,6 +38,12 @@ const HC_WAIT_S = 600;
 const HC_NAME_MAX = 32;
 const DEFAULT_EVERY_MIN = 30;
 const DEFAULT_PAUSE = { five: 85, seven: 90 } as const;
+
+/** Padrão do `--every` em minutos (HADES_REVIEW_LOOP_EVERY_MIN); valor inválido cai em 30. O painel usa o mesmo. */
+export function defaultEveryMin(): number {
+  const everyMin = Number(configValue("HADES_REVIEW_LOOP_EVERY_MIN", String(DEFAULT_EVERY_MIN)));
+  return Number.isInteger(everyMin) && everyMin >= 1 ? everyMin : DEFAULT_EVERY_MIN;
+}
 
 /** Resultado de uma revisão pelo `hades review`: o registro dela em `~/.claude/hades/reviews/<id>.json`. */
 export interface ReviewResult {
@@ -211,8 +217,9 @@ export async function runLoop(deps: LoopDeps, opts: LoopOptions): Promise<{ code
   }
   if (!opts.dryRun) clearStop(dir);
   const since = isoNow();
+  const args = loopArgsOf(opts);
   const status = (state: LoopStatus["state"], round: number, extra: Partial<LoopStatus> = {}): void => {
-    if (!opts.dryRun) writeStatus(dir, { state, pid: process.pid, since, round, nextAt: undefined, reason: undefined, ...extra });
+    if (!opts.dryRun) writeStatus(dir, { state, pid: process.pid, since, round, nextAt: undefined, reason: undefined, args, ...extra });
   };
   const notified = new Set<string>();
   let rounds = 0;
@@ -459,8 +466,7 @@ export async function reviewLoopCommand(args: string[], newId: () => string): Pr
   try {
     if (verb === "stop" || verb === "status") return stopOrStatus(verb, wt);
     if (args[0] === "loop") throw new LoopArgError("use `hades review loop stop` ou `hades review loop status`");
-    const everyMin = Number(configValue("HADES_REVIEW_LOOP_EVERY_MIN", String(DEFAULT_EVERY_MIN)));
-    const opts = parseLoopArgs(args, new Date(), -new Date().getTimezoneOffset(), Number.isInteger(everyMin) && everyMin >= 1 ? everyMin : DEFAULT_EVERY_MIN);
+    const opts = parseLoopArgs(args, new Date(), -new Date().getTimezoneOffset(), defaultEveryMin());
     const slug = repoOf(opts.wt ?? wt);
     const deps = realDeps(opts, slug, opts.wt ?? wt, newId);
     const { code } = await runLoop(deps, opts);

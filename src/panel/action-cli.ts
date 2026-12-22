@@ -42,6 +42,7 @@ export const CORE_ACTIONS: readonly ActionInfo[] = [
   info("config-apply", "Aplicar configuração", ["slice", "agents", "autostart", "logrotate"]),
   info("usage", "Consumo", ["refresh", "baseline"], ["baseline"]),
   info("review", "Review de PR"),
+  info("review-loop", "Loop de revisão", [], true),
   info("doctor", "Diagnóstico (doctor.sh)"),
   info("notify", "Notificações", ["test", "rotate"], ["rotate"]),
   info("panel", "Reiniciar o painel", ["restart"], ["restart"]),

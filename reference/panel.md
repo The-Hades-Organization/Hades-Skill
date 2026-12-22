@@ -55,7 +55,7 @@ continua sendo o padrão; o doctor diz, sem aviso, se o app está instalado e a 
 | Branch e PRs (§Seletor de PRs) | a base remota (commits novos, último fetch), branch atual, PRs aplicadas | fetch; escolher só a base ou a base + PRs |
 | Loop | escalações, entregas, ações em 24 h, PRs, agentes e locks (`reference/loop/`) | só leitura |
 | Orquestração (§Orquestração) | agentes do orquestrador, perguntas ao dono, relatórios, PRs de consolidação e as decisões autônomas | ver a seção; Abrir terminal por agente (shell na worktree dele) |
-| Revisões (§Revisões) | a frase de estado (rodando, publicadas, custo), as revisões em curso, seletor de PRs, histórico das 20 últimas: PR, comando, modelo · esforço, estado, veredito 🔴/🟡/in-line, publicado, custo e duração | revisar até 6 PRs com `/review-pr` ou `/review-agents`, Opus/Sonnet, esforço low/medium/high, publicar ou não; abrir relatório e execução |
+| Revisões (§Revisões) | a frase de estado (rodando, publicadas, custo), as revisões em curso, seletor de PRs, histórico das 20 últimas: PR, comando, modelo · esforço, estado, veredito 🔴/🟡/in-line, publicado, custo e duração | revisar até 6 PRs com `/review-pr` ou `/review-agents`, Opus/Sonnet, esforço low/medium/high, publicar ou não; abrir relatório e execução; iniciar, simular e parar o loop de revisão (§Revisões › Loop de revisão) |
 | Fila de gates (§Fila de gates) | a fila do gate-lock em detalhe | — |
 | Consumo (§Consumo) | tokens por papel, agente e dia, a linha de base e o Estimado × real | ver a seção |
 | Claude (§Claude) | conversa com o Claude Code no clone principal, em streaming | enviar, parar, nova sessão, apagar do registro; ligada por padrão (`HADES_CHAT`) |
@@ -236,6 +236,36 @@ worktree e mostra o prompt.
 
 O padrão de modelo e esforço da página vem de Configurações → `HADES_MODEL_REVIEW`/`HADES_EFFORT_REVIEW`. No
 `/review-agents`, os subagentes usam o modelo de `HADES_REVIEW_SUBAGENT_MODELS`, não o da página.
+
+### Loop de revisão
+
+O card **Loop de revisão** (sempre visível) mostra e controla o `hades review --loop` do repositório do worktree do painel
+(`reference/loop/review.md` §7). O loop é sempre a CLI; o painel só monta os argumentos, lança, simula e pede a parada.
+
+- **Estado** (`GET /api/reviews/loop`, a cada 5 s): rodando a rodada N, dormindo até HH:MMZ, pausado pelo limite de uso, ou
+  parado com o motivo (atingiu `--rounds`, passou do `--until`, parado pelo comando, escopo vazio). Com o loop vivo, o card
+  mostra desde quando, o pid e as opções com que foi iniciado (`status.args`, a linha `hades review --loop …`; loop iniciado
+  por versão que não as gravava diz que não aparecem), **Ver a execução** (o job do loop, quando foi o painel que o lançou) e
+  **Parar o loop**. As últimas 20 rodadas seguem embaixo.
+- **Iniciar o loop** (só com o loop parado) abre o formulário com todas as opções da CLI e os mesmos padrões: escopo
+  (pedidas a mim = `review-requested:@me`, `--author <login>` ou `--pr N…`, um ou outro), publicar nas PRs (ligado; desligado
+  = `--no-post`), `--deep`, `--drafts` (desligado com PRs escolhidas, onde o rascunho já entra), `--skip-reviewed`,
+  `--every` (vazio = `HADES_REVIEW_LOOP_EVERY_MIN`, de `GET /api/reviews/loop/defaults`), `--max`, `--until` (`HH:MM` no fuso
+  da máquina ou ISO com fuso), `--rounds` e, em Avançado, `--note`, `--wt` e `--terminals` (este só vale com o loop num
+  terminal do herdr-core; lançado pelo painel, a CLI avisa e revisa sem terminal). Cada campo valida na hora com a regra da
+  `parseLoopArgs` (`ui/review-loop-logic.tsx`, testada contra a própria `parseLoopArgs` em
+  `loop/test/ts/painel-review-loop-form.test.ts`), e a prévia `hades review --loop …` fica embaixo, com Copiar. Com
+  publicação ligada, a tela confirma dizendo o escopo e o intervalo.
+- **Lançar** é a ação `review-loop` do `POST /api/action` (corpo `{ action: "review-loop", args: [...] }`, também
+  `hades panel action review-loop 'args=[...]'`): o servidor passa `args` pela `parseLoopArgs` (erro vira 400 com a mensagem
+  da CLI), recusa `--loop`/`--dry-run` na lista, `--wt` que não é pasta e loop já vivo no repositório, completa o `--wt` com o
+  worktree do painel e lança um job comum (não exclusivo) com `hades review --loop …`. O job é uma unit transitória: o
+  loop sobrevive ao fechar a página e ao reiniciar o painel, e o log fica em Execuções.
+- **Simular** (`POST /api/reviews/loop/dry-run`, corpo `{ args: [...] }`): roda `hades review --loop … --dry-run` em primeiro
+  plano (até 180 s) e devolve `{ rc, timedOut, output, command }`; o card mostra o plano da rodada (quem revisaria e quem
+  pularia, com o motivo) sem lock, estado nem revisão. Funciona com um loop rodando.
+- **Parar o loop** (`POST /api/reviews/loop/stop`, corpo vazio): confirma e roda `hades review loop stop --wt <worktree>`;
+  devolve `{ ok, output }`. O loop encerra ao acordar (até ~2 s) e a revisão em curso termina antes.
 
 Tour da página (§Tour por página): PRs, Como revisar, Em curso, Histórico e uma linha de revisão, com prévia de três revisões de exemplo no histórico (o formulário segue real e Revisar fica desligado enquanto o exemplo está na tela). Código: `ui/pages/reviews.tour.tsx`.
 

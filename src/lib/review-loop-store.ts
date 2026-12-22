@@ -14,6 +14,8 @@ export interface LoopStatus {
   /** Próxima rodada (UTC), quando o loop está dormindo entre rodadas. */
   nextAt: string | undefined;
   reason: string | undefined;
+  /** Opções com que o loop foi iniciado, como argumentos da CLI (`loopArgsOf`); status antigo não tem. */
+  args?: string[];
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -88,6 +90,7 @@ export function readStatus(dir: string): LoopStatus | undefined {
   return {
     state, pid: d.pid, since: typeof d.since === "string" ? d.since : "", round: d.round,
     nextAt: typeof d.nextAt === "string" ? d.nextAt : undefined, reason: typeof d.reason === "string" ? d.reason : undefined,
+    ...(Array.isArray(d.args) && d.args.every((a) => typeof a === "string") ? { args: d.args as string[] } : {}),
   };
 }
 

@@ -55,10 +55,10 @@ HadesCore.registerTour('reviews', {
     {
       id: 'reviews-loop',
       title: 'Loop de revisão',
-      body: 'O estado do loop (rodando, pausado pelo limite de uso ou parado) e as últimas rodadas: quantas PRs revisou e pulou, o custo e os tokens, e o % das janelas de 5 h e semanal antes e depois de cada uma. O loop revisa só as PRs de head novo, de tempos em tempos.',
+      body: 'O loop revisa de tempos em tempos só as PRs de head novo. Daqui você o inicia com as mesmas opções da CLI (escopo, intervalo, limites, parada, publicar ou não), simula uma rodada sem revisar nada e o para. O card mostra o estado (dormindo até, pausado pelo limite de uso, parado e por quê), as opções do loop em curso e as últimas rodadas com custo, tokens e o % das janelas de 5 h e semanal.',
       command: '/hades review --loop --every 30m',
       ref: 'review.md › Loop de revisão',
-      fallback: 'O card só aparece com um loop rodando ou com rodadas gravadas. Inicie um com hades review --loop; para parar, hades review loop stop.',
+      fallback: 'Sem loop rodando, o card mostra Iniciar o loop. O mesmo pela linha de comando: hades review --loop; para parar, hades review loop stop.',
       side: 'top',
     },
     {

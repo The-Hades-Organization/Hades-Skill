@@ -547,6 +547,7 @@ export async function startPanel(dir: string, port: number): Promise<Panel> {
       case "/api/herdr/scrollback": return send(200, await herdrPage.scrollback(query.session, query.pane, query.lines));
       case "/api/reviews": return send(200, await misc.reviews());
       case "/api/reviews/loop": return send(200, misc.reviewsLoop());
+      case "/api/reviews/loop/defaults": return send(200, misc.reviewLoop.defaults());
       case "/api/review/report": return send(200, misc.reviewReport(query.id ?? ""));
       case "/api/onboard": return send(200, (await misc.onboardStatus(query.quick === "1")) as Record<string, unknown>);
       case "/api/github/authors": return send(200, { me: await github.me(), recent: github.authors() });
@@ -699,6 +700,8 @@ export async function startPanel(dir: string, port: number): Promise<Panel> {
       }
       return send(200, { job: await jobs.launch(pyStr(body.action), title, script, exclusive) });
     }
+    if (path === "/api/reviews/loop/dry-run") return send(200, await misc.reviewLoop.dryRun(body));
+    if (path === "/api/reviews/loop/stop") return send(200, await misc.reviewLoop.stop());
     if (path === "/api/job/stop") {
       const id = pyStr(body.id ?? "");
       if (!/^[\w-]+$/.test(id)) throw new BadRequest("job inválido");

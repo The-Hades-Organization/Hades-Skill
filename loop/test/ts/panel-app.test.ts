@@ -26,9 +26,11 @@ function binDir(nome: string, comApp: boolean, marca = ""): string {
   return dir;
 }
 
+/** Espera as duas linhas do stub: o arquivo existe antes de a segunda ser gravada. */
 async function esperaArquivo(p: string): Promise<string> {
-  for (let t = 0; t < WAIT_MS && !existsSync(p); t += STEP_MS) await Bun.sleep(STEP_MS);
-  return existsSync(p) ? readFileSync(p, "utf8") : "";
+  const lido = (): string => (existsSync(p) ? readFileSync(p, "utf8") : "");
+  for (let t = 0; t < WAIT_MS && lido().split("\n").length < 3; t += STEP_MS) await Bun.sleep(STEP_MS);
+  return lido();
 }
 
 function itemDoctor(path: string): { level: string; msg: string } | undefined {

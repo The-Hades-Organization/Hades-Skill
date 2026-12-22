@@ -31,6 +31,7 @@ async function delegateOr(name: string, ts: () => Promise<Command>, prefix: stri
 
 const commands: Record<string, () => Promise<Command>> = {
   install: async () => (await import("./commands/install.ts")).installCommand,
+  uninstall: async () => (await import("./commands/uninstall.ts")).uninstallCommand,
   instance: async () => (await import("./commands/instance.ts")).instanceCommand,
   project: async () => (await import("./commands/project.ts")).projectCommand,
   models: async () => (await import("./commands/models.ts")).modelsCommand,
@@ -94,6 +95,7 @@ const commands: Record<string, () => Promise<Command>> = {
 
 const HELP = `hades <subcomando> [argumentos]
   install                        instala o kit em $HADES_DATA e prepara o worktree (kit/install.sh é a entrada; HADES_WT, HADES_ID…)
+  uninstall [--purge] [--yes]    desfaz o install da instância; sem --yes só mostra o plano (kit/uninstall.sh)
   instance [--dir <d>] | list    instância do Hades do diretório (hades instance)
   deps [--json] | need <id>…     dependências externas: o que falta e como instalar (src/deps/registry.tsv)
   cerberus <operação> [argumentos]  Cerberus: avaliar, registrar, guardas, historico, modos, excecao, estado (hades cerberus)

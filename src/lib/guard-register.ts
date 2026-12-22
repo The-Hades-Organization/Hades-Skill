@@ -17,7 +17,8 @@ const EVENTS: { event: string; matcher?: string }[] = [
   { event: "Stop" },
   { event: "UserPromptSubmit" },
 ];
-const OURS = /hades-guard\.py|src\/hook\.ts/;
+/** Comando de hook que é da Hades (o atual e o antigo em Python): o que o registro troca e o desinstalador tira. */
+export const OURS = /hades-guard\.py|src\/hook\.ts/;
 
 export interface RegisterResult {
   file: string;
@@ -135,4 +136,61 @@ export function registerHook(env: NodeJS.ProcessEnv = process.env): RegisterResu
 export function shouldRegister(env: NodeJS.ProcessEnv = process.env): boolean {
   if (env.HADES_CLAUDE_SETTINGS) return true;
   return !env.SKIP_SYSTEMD && !env.SKIP_WORKTREE;
+}
+
+export interface UnregisterResult {
+  file: string;
+  /** entradas do hook da Hades tiradas do arquivo */
+  removed: number;
+  changed: boolean;
+}
+
+/**
+ * O inverso do registerHook (o desinstalador): tira do settings.json só as entradas da Hades.
+ * Os hooks de outros ficam no lugar; grupo e evento que esvaziaram por causa disso saem, e `hooks` sai se ficou vazio.
+ * Arquivo ausente não é erro (nada a tirar); `error` quando existe mas não é JSON de objeto (não grava nada).
+ */
+export function unregisterHook(env: NodeJS.ProcessEnv = process.env): UnregisterResult | { error: string } {
+  const file = settingsFile(env);
+  const result: UnregisterResult = { file, removed: 0, changed: false };
+  const text = readText(file);
+  if (text === undefined || text.trim() === "") return result;
+  let doc: Dict;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (!isObject(parsed)) return { error: `${file} não é um objeto JSON` };
+    doc = parsed;
+  } catch (error) {
+    return { error: `${file} não é JSON válido (${(error as Error).message}); o hook não foi tirado` };
+  }
+  if (!isObject(doc.hooks)) return result;
+  const hooks = doc.hooks;
+  const ours = (entry: unknown): boolean => isObject(entry) && typeof entry.command === "string" && OURS.test(entry.command);
+  for (const event of Object.keys(hooks)) {
+    const groups = hooks[event];
+    if (!Array.isArray(groups)) continue;
+    let removedHere = 0;
+    const next: unknown[] = [];
+    for (const group of groups) {
+      if (!isObject(group) || !Array.isArray(group.hooks)) {
+        next.push(group);
+        continue;
+      }
+      const others = group.hooks.filter((h: unknown) => !ours(h));
+      removedHere += group.hooks.length - others.length;
+      if (others.length === group.hooks.length) next.push(group);
+      else if (others.length > 0) next.push({ ...group, hooks: others });
+    }
+    if (removedHere === 0) continue;
+    result.removed += removedHere;
+    if (next.length > 0) hooks[event] = next;
+    else delete hooks[event];
+  }
+  if (result.removed === 0) return result;
+  if (Object.keys(hooks).length === 0) delete doc.hooks;
+  result.changed = true;
+  const tmp = `${file}.hades-tmp`;
+  writeFileSync(tmp, `${JSON.stringify(doc, null, 2)}\n`);
+  renameSync(tmp, file);
+  return result;
 }

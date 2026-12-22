@@ -1435,8 +1435,8 @@ function PrPicker({ sel, toggle, applied, inSet, onItems }) {
       <div className="flex flex-wrap items-center gap-2">
         <Choice wide={wide} label="Autor das PRs" value={author} onChange={setA} items={opts} />
         <form className="max-md:flex-1" onSubmit={(e) => { e.preventDefault(); const next = authorDraft.trim().replace(/^@(?!me$)/, ''); if (next) setA(next); else clearAuthor(); }}>
-          <div className="relative">
-            <Input icon={I.AtSign} className={cn('md:w-44', authorDraft && 'pr-8')} aria-label="Outro autor (login do GitHub, Enter para filtrar; vazio volta para Minhas)" placeholder="outro autor" value={authorDraft} onInput={(e) => setAuthorDraft(e.target.value)} />
+          <div className="relative md:w-44">
+            <Input icon={I.AtSign} style={authorDraft ? { paddingRight: 32 } : undefined} aria-label="Outro autor (login do GitHub, Enter para filtrar; vazio volta para Minhas)" placeholder="outro autor" value={authorDraft} onInput={(e) => setAuthorDraft(e.target.value)} />
             {authorDraft ? <button type="button" aria-label="Limpar autor e voltar para Minhas" onClick={clearAuthor} className="absolute right-1 top-1/2 grid size-6 -translate-y-1/2 cursor-pointer place-items-center text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:size-9">
               <I.X className="size-3.5" aria-hidden="true" />
             </button> : null}

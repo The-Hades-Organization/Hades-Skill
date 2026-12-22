@@ -52,7 +52,7 @@ function writeBrief(work: WorkEnv, project: ProjectEnv, w: { name: string; workt
   }
   const prReady = renderPrReady(prReadyValues(labelsText(project.value("pr.labels"))));
   const refs = ["invariants", "deliver", "gates", "review", "spec"].map((n) => project.ref(n)).filter((r): r is string => r !== undefined && isFile(r)).map((r) => `\`${r}\``);
-  const title = project.get("card.provider", "none") === "none" ? "[Módulo] Título" : "{{CARD}} - [Módulo] Título";
+  const title = project.get("card.provider", "none") === "none" ? "[Módulo] Título" : (project.get("card.titleFormat", "") || "{{CARD}} - [Módulo] Título");
   const dash = (value: string): string => value || "—";
   const substitutions: [string, string][] = [
     ["{{TITULO}}", title], ["{{AGENTE}}", w.name], ["{{WORKTREE}}", w.worktree], ["{{CARD}}", dash(w.card)], ["{{BRANCH}}", w.branch],
@@ -145,7 +145,10 @@ export async function newAgent(args: string[], work: WorkEnv): Promise<number> {
         if (o.dry) {
           card = cardNew;
           out(`  [dry-run] criaria o card "${o.newCard}" (tags ${o.tags})`);
-        } else card = cardCreate(project, o.newCard, o.tags, o.desc);
+        } else {
+          card = cardCreate(project, o.newCard, o.tags, o.desc);
+          branch = branch.replace(cardNew, card);
+        }
       }
       if (!branch.includes(card) && card !== cardNew) die(`a branch tem de conter o card (${card})`);
     } else if (card || o.newCard) die("--card/--new-card: o perfil não usa card (card.provider none ou ausente)");

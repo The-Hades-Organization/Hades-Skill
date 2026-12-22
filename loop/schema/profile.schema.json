@@ -155,6 +155,7 @@
         "idPattern": {"type": "string", "x-regex": "ere", "description": "IDs de card lidos em título e branch (sem caixa); grupo 1 = o ID"},
         "newIdPattern": {"type": "string", "x-regex": "ere", "description": "ID dos cards que este fluxo cria (a branch o contém)"},
         "example": {"type": "string"},
+        "titleFormat": {"type": "string", "description": "molde do título da PR no brief ({{CARD}} = o ID); omitido: \"{{CARD}} - [Módulo] Título\""},
         "create": {"type": "string", "description": "script do pacote (relativo) que cria o card: create \"<título>\" \"<tags>\" \"<descrição>\" → ID no stdout; sem ele o new não cria card"}
       }
     },

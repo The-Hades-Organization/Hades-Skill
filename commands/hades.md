@@ -34,7 +34,8 @@ local-only: skill, comando, coletor e `hades gate-lock` vivem em `~/.claude`, e 
   contagem de agentes antes de disparar.
 - **`--dry-run`** (todos os modos que escrevem) — produz o plano, o checklist e o relatorio locais e
   **nao escreve nada** fora de `~/.claude/hades/work`: sem commit, sem push, sem comentario, sem mutacao no
-  GitHub e **sem criar card no ClickUp** — o relatorio diz qual card *seria* criado (`deliver.md` §3.2).
+  GitHub e **sem criar card** (issue no project ou card no ClickUp, conforme `card.provider`) — o relatorio diz qual
+  card *seria* criado (`deliver.md` §3.2).
 - **`--allow-in-review`** (deliver) — autoriza implementar spec em `status: in-review`. Sem a flag, so
   `approved` entra na fila.
 - **`--no-integration`** (deliver, inbox) — declara que o gate de integracao fica de fora nesta
@@ -57,17 +58,18 @@ local-only: skill, comando, coletor e `hades gate-lock` vivem em `~/.claude`, e 
 
 Autorizado sem perguntar a cada vez: **commit e push na branch de trabalho**, **abrir e atualizar a
 PR**, **responder e resolver threads de review**, **publicar review** no modo `review` (sempre como
-comentario) e **mexer no card do ClickUp da unidade em trabalho** — localizar, **criar** quando nao
-existe, e mover status pelo `clickup-sync`.
+comentario) e **mexer no card da unidade em trabalho** — o que o perfil chama de card (`card.provider`: issue num
+GitHub Project ou card no ClickUp): localizar, **criar** quando nao existe (`card.create` do pacote), e mover o
+status dele.
 
-A criacao do card e **autonoma**: as respostas da `/clickup-create` saem da spec (`deliver.md` §3.2), sem
+A criacao do card e **autonoma**: as respostas saem da spec (`deliver.md` §3.2), sem
 confirmacao, porque um tick de `/loop` desassistido nao tem quem confirme. E o card e **pre-condicao da
 branch** — `NO-CARD` nao existe neste fluxo e **nenhuma flag desliga isso**: e invariante
 (`SKILL.md` §"Invariantes de seguranca"), nao default. Card indisponivel para a unidade em trabalho =
 escalacao, e o tick para sem criar branch nem commit.
 
 Fora dessa lista, escrita em servico externo pede confirmacao — inclusive card de terceiro, alteracao
-de sprint e qualquer coisa que nao seja o card daquela unidade. Nunca merge.
+de sprint/iteration e qualquer coisa que nao seja o card daquela unidade. Nunca merge.
 
 O que nunca e autorizado esta em `SKILL.md` §"Invariantes de seguranca".
 

@@ -276,6 +276,8 @@ const deletesNodes = (op) => op.kind === 'delete' || (op.kind === 'batch' && op.
 
 const NO_NODES = [];
 const NO_DRAFTS = {};
+// o que passa de uma montagem da página para a seguinte (trocar de menu desmonta a página sem recarregar): envio de saída, edição não gravada, rascunhos
+const LEAVE = L.createLeaveLedger();
 
 function Argos() {
   const { toast, go, frozen, setFrozen, toggleTheme, openNav } = useApp();
@@ -397,14 +399,16 @@ function Argos() {
   // último ponto do ponteiro sobre o quadro (tela); `null` fora dele: onde o terminal criado por tecla nasce
   const cursorRef = useRef(null);
   const [balloonId, setBalloonId] = useState(null);
-  const [drafts, setDrafts] = useState(NO_DRAFTS);
+  const [drafts, setDrafts] = useState(() => LEAVE.drafts().balloon);
   // painel do supervisor aberto ou fechado (a camada fica montada e observa os terminais mesmo fechada)
   const [supOpen, setSupOpen] = useState(false);
   // compositor flutuante: id do terminal que ele segue (ou null) e os rascunhos por terminal
   const [composer, setComposer] = useState(null);
   const composerRef = useRef(composer);
   composerRef.current = composer;
-  const [composerDrafts, setComposerDrafts] = useState(NO_DRAFTS);
+  const [composerDrafts, setComposerDrafts] = useState(() => LEAVE.drafts().composer);
+  const keptDraftsRef = useRef({ balloon: drafts, composer: composerDrafts });
+  keptDraftsRef.current = { balloon: drafts, composer: composerDrafts };
   // conexão armada no motor (acende o botão Conexão) e o popover de conexões aberto ({ id, at })
   const [linking, setLinking] = useState(false);
   const onLinkState = useCallback((from) => setLinking(from !== undefined), []);
@@ -540,8 +544,11 @@ function Argos() {
     onStale: (behind) => { if (behind) console.debug('canvas: a tela está atrás do servidor há mais de 10 s'); },
     log: (reason) => console.debug('canvas: releitura pulada', reason),
   }), []);
+  // o documento como o servidor o tem (base da reaplicação se a gravação de saída não fechar) e a edição mais nova agendada
+  const syncedDocRef = useRef(undefined);
+  const lastScheduledRef = useRef(undefined);
   const saver = useMemo(() => M.store.createDocSaver({ put: (doc, options) => { const sent = saveMeta.peek(); return putCanvas(canvasUrl(canvasIdRef.current), doc, options, { ...sent, graphSize: graphSizeRef.current }).then((reply) => {
-    if (reply.kind === 'saved') { saveMeta.saved(sent); watch.saved(reply.rev); }
+    if (reply.kind === 'saved') { saveMeta.saved(sent); watch.saved(reply.rev); syncedDocRef.current = { ...doc, rev: reply.rev }; }
     return reply;
   }); },
     setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (h) => clearTimeout(h),
@@ -560,7 +567,7 @@ function Argos() {
   // há edição agendada e ainda não enviada (o gravador só diz `saving` depois do atraso de agrupamento)
   const scheduledSeqRef = useRef(0);
   const sentSeqRef = useRef(0);
-  const scheduleSave = useCallback((doc) => { scheduledSeqRef.current += 1; saver.schedule(doc); }, [saver]);
+  const scheduleSave = useCallback((doc) => { scheduledSeqRef.current += 1; lastScheduledRef.current = doc; saver.schedule(doc); }, [saver]);
   // por que o gravador não está livre: o estado dele (saving, error…), `fila` se há edição agendada e ainda não enviada, ou null
   const busyState = () => (saveStatusRef.current.kind !== 'idle' ? saveStatusRef.current.kind : scheduledSeqRef.current !== sentSeqRef.current ? 'fila' : null);
   busyStateRef.current = busyState;
@@ -698,6 +705,8 @@ function Argos() {
   // devolve false quando descartou a leitura: o dono editou (ou o gravador abriu) enquanto ela ia, e aplicar o documento lido
   // jogaria fora a edição da tela e, com ela, o nó recém-criado; o envio reconcilia com o servidor
   const loadCanvas = useCallback(async () => {
+    // voltou a este menu com o envio de saída ainda no ar: ler antes dele mostraria a versão antiga
+    await LEAVE.settled();
     const seq = scheduledSeqRef.current;
     try {
       const doc = await getCanvas(canvasUrl(canvasIdRef.current));
@@ -706,11 +715,24 @@ function Argos() {
         return false;
       }
       saver.setRev(doc.rev, doc);
+      syncedDocRef.current = doc;
       watch.loaded(doc.rev);
-      const fresh = M.store.initialCanvasState(doc);
+      // a gravação de saída da montagem anterior não fechou: a edição volta sobre o documento do servidor e segue para a fila
+      const unsaved = LEAVE.take(canvasIdRef.current);
+      let shown = doc;
+      if (unsaved) {
+        try {
+          shown = M.store.rebaseDoc(unsaved.base, unsaved.doc, doc);
+          toast({ kind: 'info', title: 'Edição recuperada', desc: 'A gravação ao sair do Argos não fechou; a edição voltou e será gravada de novo.' });
+        } catch (e) {
+          console.error('canvas: reaplicar a edição não gravada falhou', e && e.code);
+          toast({ kind: 'bad', title: 'Não deu para recuperar a edição', desc: L.errorText(e && e.code, 'A edição feita antes de sair do Argos não pôde ser reaplicada.') });
+        }
+      }
+      const fresh = M.store.initialCanvasState(shown);
       const synced = reconcile(fresh);
       cstateRef.current = synced; setCstate(synced); setCanvasError(null);
-      if (synced !== fresh) scheduleSave(synced.doc);
+      if (synced !== fresh || shown !== doc) scheduleSave(synced.doc);
       reloadOrphans.current().catch((e) => console.warn('argos: órfãos indisponíveis', e && e.name));
       return true;
     } catch (e) {
@@ -803,8 +825,16 @@ function Argos() {
       removeEventListener('pagehide', leave);
       removeEventListener('beforeunload', guard);
       document.removeEventListener('visibilitychange', hide);
-      // sai da página com mudança na fila: grava antes de largar o gravador (flush nunca rejeita)
-      saver.flush({ leaving: true }).then(() => saver.dispose());
+      // sai da página com mudança na fila: grava antes de largar o gravador. O registro espera um ciclo (os nós aplicam o texto em
+      // edição na própria limpeza, que roda depois desta) e, se a gravação não fechar, guarda a edição para a próxima montagem
+      LEAVE.keepDrafts(keptDraftsRef.current);
+      void LEAVE.leave({
+        canvasId: canvasIdRef.current,
+        flush: () => saver.flush({ leaving: true }),
+        clean: () => busyState() === null,
+        snapshot: () => (lastScheduledRef.current ? { doc: lastScheduledRef.current, base: syncedDocRef.current } : undefined),
+        dispose: () => saver.dispose(),
+      });
     };
   }, [saver]);
 

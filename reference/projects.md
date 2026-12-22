@@ -66,6 +66,7 @@ Obrigatórios: `schema`, `name` (igual à pasta), `identity`, `flow`. Exemplo m�
 | `commit.format` · `.regex` · `.footer` · `.coAuthor` | formato de commit | — |
 | `branch.format` · `.regex` · `.base` | formato da branch (texto para o uso), regex, ref de base do worktree | `origin/<flow.base>` |
 | `card.provider` · `.required` · `.idPattern` · `.newIdPattern` · `.example` | `clickup` · `github` · `none`; card obrigatório; regex dos IDs aceitos e do ID que nasce na branch; exemplo do uso | sem card |
+| `card.titleFormat` | molde do título da PR que o brief leva, com `{{CARD}}` no lugar do ID (ex.: `{{CARD}} : descrição`) | `{{CARD}} - [Módulo] Título` |
 | `card.create` | script do pacote (relativo a ele) que cria o card: `card-create.sh <título> <tags> <descrição>` imprime o ID; é o que `hades agent new --new-card` roda | `--new-card` recusa |
 | `thanatos.fixBranchPattern` · `.fixLabels` | ERE (sem caixa) da branch de fix de produção e labels da PR que a marcam; o `hades watch` sugere o post-mortem ao ver essa PR mergeada (`reference/thanatos.md`) | não sugere |
 | `pr.labels` | labels que a consolidação e o orquestrador aplicam à PR | nenhuma |
@@ -363,6 +364,14 @@ repetido; o plugin só acrescenta, exceto o padrão de uma chave de configuraç�
   `--no-<key>`; o padrão vem da chave `config`).
 - `panel.applies{}`: modo de aplicar novo das Configurações → `{label, button, icon, action}`; `panel.configGroups{}`:
   grupo → ícone; `panel.commands[]`: itens da paleta Ctrl K (`action` [+`confirm`], `url` http(s), `page` ou `dialog`).
+- `panel.dialogs[]` (opcional, só o painel GPUI do Hades-Panel lê; o web ignora): diálogos declarados que viram formulário
+  nativo e lançam uma ação de `panel.actions` com os campos como `k=v`. Cada um é `{id, title, description, action,
+  label, confirm, fields[]}`; `action` é o nome da ação (ou `{action, ...args fixos}`), `confirm` segue o formato do de
+  `panel.commands[]` e `label` é o botão (padrão "Lançar"). `fields[]`: `{key, label, type: text|number|bool|select,
+  options, default, hint, required}`; `options` são strings ou `{value, label}`. Um `id` igual ao de `registerDialog`
+  faz o GPUI usar o formulário no lugar do componente React, que ele não roda (`panel.commands[]` com `dialog` e o
+  "Carregar dados" do diálogo `data` também abrem o formulário). Sem a declaração, o GPUI mostra um aviso com "Abrir no
+  painel web" e um lançador genérico das ações do plugin (`k=v` como no CLI).
 - `panel.health{}`: serviço → caminho de saúde (`^/…`) que o painel e o vigia de notificações sondam em
   `http://127.0.0.1:<porta><caminho>`; serviço fora do mapa: `/health/ready`.
 - `panel.optionalContainers[]`: containers que não contam como fora do ar; `panel.infraDaemons[]`: processos de infra

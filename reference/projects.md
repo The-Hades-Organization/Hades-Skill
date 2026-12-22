@@ -364,6 +364,14 @@ repetido; o plugin só acrescenta, exceto o padrão de uma chave de configuraç�
   `--no-<key>`; o padrão vem da chave `config`).
 - `panel.applies{}`: modo de aplicar novo das Configurações → `{label, button, icon, action}`; `panel.configGroups{}`:
   grupo → ícone; `panel.commands[]`: itens da paleta Ctrl K (`action` [+`confirm`], `url` http(s), `page` ou `dialog`).
+- `panel.dialogs[]` (opcional, só o painel GPUI do Hades-Panel lê; o web ignora): diálogos declarados que viram formulário
+  nativo e lançam uma ação de `panel.actions` com os campos como `k=v`. Cada um é `{id, title, description, action,
+  label, confirm, fields[]}`; `action` é o nome da ação (ou `{action, ...args fixos}`), `confirm` segue o formato do de
+  `panel.commands[]` e `label` é o botão (padrão "Lançar"). `fields[]`: `{key, label, type: text|number|bool|select,
+  options, default, hint, required}`; `options` são strings ou `{value, label}`. Um `id` igual ao de `registerDialog`
+  faz o GPUI usar o formulário no lugar do componente React, que ele não roda (`panel.commands[]` com `dialog` e o
+  "Carregar dados" do diálogo `data` também abrem o formulário). Sem a declaração, o GPUI mostra um aviso com "Abrir no
+  painel web" e um lançador genérico das ações do plugin (`k=v` como no CLI).
 - `panel.health{}`: serviço → caminho de saúde (`^/…`) que o painel e o vigia de notificações sondam em
   `http://127.0.0.1:<porta><caminho>`; serviço fora do mapa: `/health/ready`.
 - `panel.optionalContainers[]`: containers que não contam como fora do ar; `panel.infraDaemons[]`: processos de infra

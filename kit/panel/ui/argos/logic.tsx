@@ -705,7 +705,63 @@ function makeArgosLogic() {
     return { refused };
   };
 
+  /** O que a página guarda do documento quando a gravação de saída não fechou: a edição mais nova e a base em que ela foi feita. */
+  interface UnsavedDoc { doc: object; base: object | undefined }
+  interface LeaveJob {
+    canvasId: string;
+    /** Envia o que está na fila (nunca deve rejeitar, mas a falha de rede não pode travar a saída). */
+    flush(): Promise<void>;
+    /** Depois do flush: o gravador está livre, sem erro nem edição na fila. */
+    clean(): boolean;
+    snapshot(): UnsavedDoc | undefined;
+    dispose(): void;
+  }
+  interface KeptDrafts { balloon: object; composer: object }
+
+  /**
+   * Passa de uma montagem da página para a seguinte (trocar de menu só desmonta a página, sem recarregar). Fica no escopo do
+   * script, não no componente. `leave` espera um ciclo antes do flush: a limpeza dos nós (texto livre que aplica o que está em
+   * edição) roda depois da do pai e só então a edição entra na fila. `settled` deixa a leitura do documento esperar o `PUT` de
+   * saída. Envio que não fechou (ou rejeitou) guarda o documento para a próxima montagem reaplicar, em vez de descartá-lo.
+   */
+  const createLeaveLedger = () => {
+    let inflight: Promise<void> = Promise.resolve();
+    const unsaved = new Map<string, UnsavedDoc>();
+    let kept: KeptDrafts = { balloon: {}, composer: {} };
+    const leave = (job: LeaveJob): Promise<void> => {
+      const run = (async () => {
+        await Promise.resolve();
+        let flushed = true;
+        try {
+          await job.flush();
+        } catch (error) {
+          flushed = false;
+          console.warn("argos: gravação de saída falhou", error instanceof Error ? error.name : typeof error);
+        }
+        if (!flushed || !job.clean()) {
+          const snap = job.snapshot();
+          if (snap) unsaved.set(job.canvasId, snap);
+        }
+        job.dispose();
+      })();
+      inflight = run;
+      return run;
+    };
+    return {
+      leave,
+      settled: (): Promise<void> => inflight,
+      take: (canvasId: string): UnsavedDoc | undefined => {
+        const found = unsaved.get(canvasId);
+        unsaved.delete(canvasId);
+        return found;
+      },
+      keepDrafts: (next: KeptDrafts): void => { kept = next; },
+      drafts: (): KeptDrafts => kept,
+    };
+  };
+
   return {
+    createLeaveLedger,
     EMPHASIS_ALPHA, SEARCH_FILES_MAX, SLICE_STEPS_MAX, PINS_MAX, READING_GROUP, READING_NODE_MENU,
     emphasisFor, filterNodes, searchItems, neighborMap, withPositions, changedPlacements, movedIds, sliceSteps, frameBox, readPins, readLayout, readingCommandDefs, termOpenCommandDefs, worktreeOfNode, herdrSessionOfNode, TERM_OPEN_SHELL, TERM_OPEN_CLIENT,
     NODE_W, NODE_H, ACTION_GROUP, STALL_MS, EVENTS_CAP, TEXT_MAX, HERDR_KEYS, STATE_FILTERS, ERROR_TEXT, ACTIONS, actionFailTitle, GRAPH_RETRY_S, SAVE_RETRY_S, SAVE_LOUD_AFTER, graphErrorText, saveBadgeOf,

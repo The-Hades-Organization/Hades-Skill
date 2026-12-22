@@ -1,8 +1,8 @@
 // `hades guard`: o hook da Hades (PreToolUse/PostToolUse) lendo o JSON do Claude Code no stdin; `guard context <cwd>`
 // imprime o contexto atual da sessão mais recente do diretório (hades-watch); `guard register` grava o comando do hook no
-// settings.json (o install.sh chama). Wrapper do hook: hades guard.
+// settings.json (o install.sh chama) e `guard unregister` o tira (o desinstalador chama). Wrapper do hook: hades guard.
 import { runHook } from "../lib/guard-hook-main.ts";
-import { registerHook, shouldRegister } from "../lib/guard-register.ts";
+import { registerHook, shouldRegister, unregisterHook } from "../lib/guard-register.ts";
 import { EXIT, out, warn } from "../lib/output.ts";
 
 function register(): number {
@@ -20,6 +20,19 @@ function register(): number {
   return EXIT.ok;
 }
 
+/** `guard unregister`: tira só as entradas da Hades; os hooks de outros ficam. */
+function unregister(): number {
+  const result = unregisterHook();
+  if ("error" in result) {
+    warn(`aviso: ${result.error}`);
+    return EXIT.fail;
+  }
+  out(result.changed ? `hook: ${result.removed} entrada(s) da Hades tirada(s) de ${result.file}` : `hook: nada da Hades em ${result.file}`);
+  return EXIT.ok;
+}
+
 export function guardCommand(args: string[]): number | Promise<number> {
-  return args[0] === "register" ? register() : runHook(args);
+  if (args[0] === "register") return register();
+  if (args[0] === "unregister") return unregister();
+  return runHook(args);
 }

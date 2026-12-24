@@ -7,6 +7,8 @@
 Uma skill do Claude Code que leva a spec até a PR, responde aos reviews e sobe o ambiente local das suas PRs. Nunca faz
 merge e mantém a memória da máquina sob um teto.
 
+[Site](https://hades-skill.vercel.app)
+
 Ela vive em `~/.claude`, atende qualquer clone e conhece cada projeto por um perfil, sem levar nada de projeto no núcleo.
 Você usa por um comando (`/hades`), uma CLI (`hades`), um painel web e uma guarda (o Cerberus) que decide o que pode sair,
 entrar e acontecer na máquina. Roda em Bun + TypeScript, do fonte, sem build. Versão atual em [`VERSION`](VERSION),

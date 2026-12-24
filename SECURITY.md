@@ -20,8 +20,8 @@ relato não estiver disponível, abra uma issue pedindo um canal, sem nenhum det
 ## Versões suportadas
 
 Só a última minor publicada recebe correção de segurança. A correção sai numa versão nova; não há backport para
-versões anteriores. Atualizar é `git -C ~/.claude/skills/hades pull` seguido do `kit/install.sh` (README,
-§Instalação).
+versões anteriores. Atualizar é `git -C ~/.claude/skills/hades pull` seguido do `kit/install.sh`
+([README](README.pt-BR.md), §Instalação).
 
 ## Prazo de resposta
 

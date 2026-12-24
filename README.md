@@ -1,412 +1,423 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="Hades: ambiente local e loop de engenharia" width="100%">
+  <img src="assets/banner.svg" alt="Hades: local environment and engineering loop" width="100%">
 </p>
 
 # Hades
 
-Uma skill do Claude Code que leva a spec até a PR, responde aos reviews e sobe o ambiente local das suas PRs. Nunca faz
-merge e mantém a memória da máquina sob um teto.
+**English** · [Português (Brasil)](README.pt-BR.md)
 
-Ela vive em `~/.claude`, atende qualquer clone e conhece cada projeto por um perfil, sem levar nada de projeto no núcleo.
-Você usa por um comando (`/hades`), uma CLI (`hades`), um painel web e uma guarda (o Cerberus) que decide o que pode sair,
-entrar e acontecer na máquina. Roda em Bun + TypeScript, do fonte, sem build. Versão atual em [`VERSION`](VERSION),
-histórico em [`CHANGELOG.md`](CHANGELOG.md).
+A Claude Code skill that takes a spec to a PR, responds to reviews and runs the local environment for your PRs. It never
+merges, and it keeps the machine's memory use under a cap.
 
-## O que ela faz
+[Website](https://hades-skill.vercel.app/en/)
 
-| Recurso | O que entrega | Detalhe |
+It lives in `~/.claude`, serves any clone and knows each project through a profile, with nothing project-specific in the
+core. You use it through a command (`/hades`), a CLI (`hades`), a web panel and a guard (Cerberus) that decides what may
+leave, enter and happen on the machine. It runs on Bun + TypeScript, from source, with no build. The current version is in
+[`VERSION`](VERSION), the history in [`CHANGELOG.md`](CHANGELOG.md).
+
+## What it does
+
+| Feature | What it delivers | Details |
 |---|---|---|
-| Loop de engenharia | spec até a PR, reviews recebidos, revisão de PRs de terceiros, cascata da stack e consolidação; para antes do merge, que é sempre seu | [Uso](#uso) |
-| Fila de gates e teto de memória | tipos, testes e build um de cada vez, com orçamento de memória; um hook barra o gate que tenta furar a fila | [Arquitetura](#arquitetura) |
-| Orquestração de agentes | agentes pelo herdr, um brief para cada, acompanhamento e auditoria; quem espera por você estaciona e volta depois | [`reference/loop/orchestrate.md`](reference/loop/orchestrate.md) |
-| Ambiente local das PRs | a branch `hades/local` (base mais as PRs), infra em docker e serviços sob demanda, com snapshot dos bancos pelo plugin do projeto | [Primeiros passos](#primeiros-passos) |
-| Painel web | loop, fila, consumo, logs e Configurações ao vivo, o herdr, terminais, um chat com o Claude Code e acesso de fora, também como PWA no celular | [`reference/panel.md`](reference/panel.md) |
-| Cerberus | confere o que sai (Porta), o que entra (Limiar) e o que acontece dentro (Vigília), com veredito e evidência | [`reference/cerberus.md`](reference/cerberus.md) |
-| Regras de qualidade | pacotes de regras de engenharia que você liga e desliga, injetados nos briefs; as do projeto valem por cima | [`reference/quality.md`](reference/quality.md) |
-| Perfis de projeto e plugins | o que é de cada projeto fica num perfil; o plugin acrescenta ambiente, páginas e rotas, com prévia do que executa | [Projetos e plugins](#projetos-e-plugins) |
-| Notificações e widget Android | aviso no desktop e no celular (ntfy) quando algo espera por você; o widget conta agentes ativos, parados e perguntando | [`reference/notify.md`](reference/notify.md) |
-| Consumo de tokens | consumo por papel, agente e dia (`hades usage`), com modelo, esforço e teto de contexto por papel | [`reference/loop/tokens.md`](reference/loop/tokens.md) |
-| Doctor e onboarding | `hades doctor` confere a instalação e diz o comando que corrige cada item; `/hades env onboard` entrega os passos que são seus | [Primeiros passos](#primeiros-passos) |
+| Engineering loop | spec to PR, reviews received, review of other people's PRs, stack cascade and consolidation; it stops before the merge, which is always yours | [Usage](#usage) |
+| Gate queue and memory cap | types, tests and build one at a time, with a memory budget; a hook blocks any gate that tries to skip the queue | [Architecture](#architecture) |
+| Agent orchestration | agents through herdr, a brief for each one, monitoring and auditing; an agent waiting for you parks and comes back later | [`reference/loop/orchestrate.md`](reference/loop/orchestrate.md) |
+| Local environment for PRs | the `hades/local` branch (base plus the PRs), infra in docker and services on demand, with database snapshots through the project's plugin | [First steps](#first-steps) |
+| Web panel | live loop, queue, usage, logs and Settings, herdr, terminals, a chat with Claude Code and outside access, also as a PWA on your phone | [`reference/panel.md`](reference/panel.md) |
+| Cerberus | checks what leaves (Porta, the door), what enters (Limiar, the threshold) and what happens inside (Vigília, the watch), with a verdict and evidence | [`reference/cerberus.md`](reference/cerberus.md) |
+| Quality rules | packs of engineering rules that you turn on and off, injected into the briefs; the project's own rules take precedence | [`reference/quality.md`](reference/quality.md) |
+| Project profiles and plugins | what belongs to each project stays in a profile; the plugin adds environment, pages and routes, with a preview of what it runs | [Projects and plugins](#projects-and-plugins) |
+| Notifications and Android widget | an alert on your desktop and phone (ntfy) when something is waiting for you; the widget counts agents that are active, stopped and asking | [`reference/notify.md`](reference/notify.md) |
+| Token usage | usage by role, agent and day (`hades usage`), with model, effort and context cap per role | [`reference/loop/tokens.md`](reference/loop/tokens.md) |
+| Doctor and onboarding | `hades doctor` checks the installation and gives the command that fixes each item; `/hades env onboard` gives you the steps that are yours | [First steps](#first-steps) |
 
-Garantias que não cedem a pedido: nunca faz merge, nunca faz push sem conferir o upstream, nunca pula hook, nunca
-enfraquece teste, nunca declara verde um gate que não rodou e nunca escreve estado dentro do repositório do projeto (ele
-vive em `~/.claude/hades/`).
+Guarantees that no request can override: it never merges, never pushes without checking the upstream, never skips a hook,
+never weakens a test, never declares green a gate that did not run and never writes state inside the project's repository
+(state lives in `~/.claude/hades/`).
 
-## Requisitos
+## Requirements
 
-Linux com systemd é o alvo; o macOS é suportado via launchd (ver
-[ADR 0001](reference/adr/0001-gerenciador-de-servico.md)). O Bun (>= 1.1) é a única dependência de runtime da CLI. As
-demais ficam num registro único (`src/deps/registry.tsv`): o comando que precisa de uma falha cedo, com saída `69` e a
-instrução de instalar. O `hades doctor` reporta erro para as obrigatórias e aviso para as que só um recurso usa.
+Linux with systemd is the target; macOS is supported through launchd (see
+[ADR 0001](reference/adr/0001-gerenciador-de-servico.md)). Bun (>= 1.1) is the CLI's only runtime dependency. The others
+are in a single registry (`src/deps/registry.tsv`): a command that needs one fails early, with exit code `69` and the
+install instructions. `hades doctor` reports an error for the required ones and a warning for those that only one feature uses.
 
-| Dependência | Nível | Para quê |
+| Dependency | Level | What for |
 |---|---|---|
-| `bun` | obrigatória | CLI, hook e painel |
-| `git` | obrigatória | clones, worktrees e branches |
-| `gh` (logado) | obrigatória | PRs, reviews e checagem de versão |
-| `jq`, `node`, `unzip` | obrigatórias | JSON dos registros, build do projeto e pacotes |
-| `docker` com compose v2 | aviso (exigida se o projeto declara `env.pack`) | infra do ambiente do projeto |
-| `systemctl`, `systemd-run`, `loginctl`, `journalctl` | aviso | units, slice de memória, timers, início automático e túnel |
-| `herdr` | aviso | orquestração de agentes |
-| `devtunnel` | aviso | túnel público do painel |
-| `claude` | aviso | revisões de PR pelo painel |
-| `bwrap` | aviso | ensaio dos scripts de plugin num sandbox, no Limiar do Cerberus |
-| `curl`, `ss`, `notify-send`, `ufw` ou `firewall-cmd` | aviso | baixar o devtunnel, portas em uso, notificações no desktop e o comando de firewall sugerido |
+| `bun` | required | CLI, hook and panel |
+| `git` | required | clones, worktrees and branches |
+| `gh` (logged in) | required | PRs, reviews and version check |
+| `jq`, `node`, `unzip` | required | registry JSON, project build and packages |
+| `docker` with compose v2 | warning (required if the project declares `env.pack`) | infra for the project's environment |
+| `systemctl`, `systemd-run`, `loginctl`, `journalctl` | warning | units, memory slice, timers, automatic start and tunnel |
+| `herdr` | warning | agent orchestration |
+| `devtunnel` | warning | public tunnel for the panel |
+| `claude` | warning | PR reviews from the panel |
+| `bwrap` | warning | trial run of plugin scripts in a sandbox, in Cerberus's Limiar |
+| `curl`, `ss`, `notify-send`, `ufw` or `firewall-cmd` | warning | downloading devtunnel, ports in use, desktop notifications and the suggested firewall command |
 
-Sem `systemd` o `doctor` avisa e o ambiente local (slice de memória, units) não sobe. O clone do projeto precisa ter
-`origin` apontando para o GitHub e o `gh` logado: a Hades nomeia a fila de gates e o projeto pelo remote, e `hades prs`
-consulta as PRs por ele.
+Without `systemd`, `doctor` warns you and the local environment (memory slice, units) does not start. The project's clone
+must have `origin` pointing to GitHub and `gh` must be logged in: Hades names the gate queue and the project after the
+remote, and `hades prs` uses it to query the PRs.
 
 ```bash
-hades deps                  # lista, com a instrução das ausentes
-hades deps --json           # contrato version: 1, o mesmo que o painel consome
-hades deps need gh docker   # sai 69 se faltar alguma
+hades deps                  # list, with instructions for the missing ones
+hades deps --json           # version: 1 contract, the same one the panel consumes
+hades deps need gh docker   # exits 69 if any is missing
 ```
 
-No macOS, antes de instalar:
+On macOS, before installing:
 
 ```bash
-brew install bash jq          # o /bin/bash do macOS é o 3.2; o kit precisa do 4+ primeiro no PATH
-brew install coreutils        # só para rodar a suíte de testes (timeout, stat -c, sha256sum do GNU)
+brew install bash jq          # macOS ships /bin/bash 3.2; the kit needs 4+ first in PATH
+brew install coreutils        # only to run the test suite (GNU timeout, stat -c, sha256sum)
 ```
 
-Diferenças no macOS: a fila de gates mede a memória pelo `kern.memorystatus_level` (o mesmo número do `memory_pressure`)
-em vez do `MemAvailable` e roda sem teto de memória (não há `systemd-run`). O `hades logrotate` não confere se o log está
-aberto sem `O_APPEND`, porque sem `/proc` não dá para ver as flags de quem tem o arquivo aberto.
+Differences on macOS: the gate queue measures memory through `kern.memorystatus_level` (the same number as
+`memory_pressure`) instead of `MemAvailable` and runs without a memory cap (there is no `systemd-run`). `hades logrotate`
+does not check whether the log is open without `O_APPEND`, because without `/proc` there is no way to see the flags of
+whoever has the file open.
 
-## Instalação
+## Installation
 
-A skill vive em `~/.claude/skills/hades`. Instale o Bun e clone o repositório nesse caminho:
+The skill lives in `~/.claude/skills/hades`. Install Bun and clone the repository to that path:
 
 ```bash
-curl -fsSL https://bun.sh/install | bash     # executa o instalador do Bun; confira o script em https://bun.sh
+curl -fsSL https://bun.sh/install | bash     # runs the Bun installer; check the script at https://bun.sh
 mkdir -p ~/.claude/skills
 git clone https://github.com/The-Hades-Organization/Hades-Skill ~/.claude/skills/hades
 ```
 
-Não há build nem `bun install` para rodar: a CLI executa do fonte (o `bun install` é de quem contribui). Crie o atalho
-`hades`; a skill não grava alias no seu shell:
+There is no build and no `bun install` needed to run it: the CLI runs from source (`bun install` is for contributors).
+Create the `hades` shortcut; the skill does not write an alias to your shell:
 
 ```bash
-alias hades='bun ~/.claude/skills/hades/src/cli.ts'    # ponha no ~/.bashrc ou ~/.zshrc
+alias hades='bun ~/.claude/skills/hades/src/cli.ts'    # put it in ~/.bashrc or ~/.zshrc
 ```
 
-Instale o ambiente a partir de um clone do projeto com `origin` no GitHub (sem ele o `install.sh` para com o erro
-`não tem remote.origin.url`) e com o `gh` logado (`gh auth login`); o `install.sh` busca a base pela credencial do `gh`, sem
-mexer na configuração do seu git. Ele cria `<clone>-hades` na branch `hades/local`, os dados em `<worktree>-data` e a slice de
-memória, liga o `rerere` e registra o hook da skill no `~/.claude/settings.json`:
+Install the environment from a clone of the project with `origin` on GitHub (without it, `install.sh` stops with the error
+`não tem remote.origin.url`, meaning "has no remote.origin.url") and with `gh` logged in (`gh auth login`); `install.sh`
+fetches the base with the `gh` credential, without touching your git configuration. It creates `<clone>-hades` on the
+`hades/local` branch, the data in `<worktree>-data` and the memory slice, turns on `rerere` and registers the skill's hook
+in `~/.claude/settings.json`:
 
 ```bash
-cd <clone-do-projeto>
+cd <project-clone>
 ~/.claude/skills/hades/kit/install.sh
 hades doctor
 ```
 
-O `install.sh` também instala o comando `/hades` (`~/.claude/commands/hades.md`), é idempotente e nunca toca em estado ou
-segredos já gravados. Várias instâncias convivem na mesma máquina, uma por projeto
-(`HADES_ID=<id> HADES_WT=<worktree> kit/install.sh`), cada uma com units, slice, compose e porta de painel próprias.
+`install.sh` also installs the `/hades` command (`~/.claude/commands/hades.md`), is idempotent and never touches state or
+secrets that are already saved. Several instances can coexist on the same machine, one per project
+(`HADES_ID=<id> HADES_WT=<worktree> kit/install.sh`), each with its own units, slice, compose and panel port.
 
-### Desinstalar
+### Uninstall
 
 ```bash
-cd <clone-do-projeto>
-~/.claude/skills/hades/kit/uninstall.sh            # só mostra o plano; nada muda
-~/.claude/skills/hades/kit/uninstall.sh --yes      # aplica
-~/.claude/skills/hades/kit/uninstall.sh --purge --yes   # também worktree, pasta de dados e estado
+cd <project-clone>
+~/.claude/skills/hades/kit/uninstall.sh            # only shows the plan; nothing changes
+~/.claude/skills/hades/kit/uninstall.sh --yes      # applies it
+~/.claude/skills/hades/kit/uninstall.sh --purge --yes   # also the worktree, data folder and state
 ```
 
-Desfaz o `install.sh` de uma instância; o que é da máquina inteira (hook e `/hades`) só sai com a última.
-O que fica e por quê, e as regras de segurança: [`reference/cli.md`](reference/cli.md) §uninstall.
+It undoes `install.sh` for one instance; what belongs to the whole machine (hook and `/hades`) only goes away with the last one.
+What stays and why, and the safety rules: [`reference/cli.md`](reference/cli.md) §uninstall.
 
-### Atualizar
+### Update
 
 ```bash
 git -C ~/.claude/skills/hades pull
 ~/.claude/skills/hades/kit/install.sh
 ```
 
-É o comando que o aviso de versão nova do painel e do `doctor` mostra quando o `VERSION` da `main` passa o instalado.
+This is the command that the new version notice in the panel and in `doctor` shows when the `VERSION` on `main` is ahead of
+the installed one.
 
-### Sem git
+### Without git
 
-O pacote `hades-skill-v<versão>.tar.gz`, o mesmo que o `hades skill-release release` gera, já traz a pasta `hades/` na
-raiz:
+The `hades-skill-v<version>.tar.gz` package, the same one that `hades skill-release release` generates, already has the
+`hades/` folder at its root:
 
 ```bash
-tar -xzf hades-skill-v<versão>.tar.gz -C ~/.claude/skills
+tar -xzf hades-skill-v<version>.tar.gz -C ~/.claude/skills
 ```
 
-Para atualizar, apague a pasta antiga antes de extrair o pacote novo; senão, arquivos removidos na versão nova ficam para
-trás. O estado fica em `~/.claude/hades/`, fora dela, e não se perde.
+To update, delete the old folder before extracting the new package; otherwise, files removed in the new version are left
+behind. State is kept in `~/.claude/hades/`, outside that folder, and is not lost.
 
-### Testar com o mínimo de efeito na máquina
+### Try it with minimal effect on the machine
 
-Instale numa pasta descartável:
+Install into a disposable folder:
 
 ```bash
 export HADES_WT=<clone> HADES_DATA=/tmp/hades-teste
 SKIP_SYSTEMD=1 SKIP_WORKTREE=1 SKIP_DOCTOR=1 ~/.claude/skills/hades/kit/install.sh
 ```
 
-Esse modo não cria worktree, units nem slice e não registra o hook, mas ainda grava a configuração da instância
-(`config.env`, portas, `HADES_ID`) em `HADES_DATA`. Mantenha `HADES_WT` e `HADES_DATA` exportados nos comandos seguintes:
-é por eles que a CLI acha essa instância. O hook só entra no `settings.json` se você apontar `HADES_CLAUDE_SETTINGS` para
-um arquivo seu.
+This mode does not create a worktree, units or a slice and does not register the hook, but it still writes the instance
+configuration (`config.env`, ports, `HADES_ID`) to `HADES_DATA`. Keep `HADES_WT` and `HADES_DATA` exported for the commands
+that follow: the CLI uses them to find this instance. The hook only goes into `settings.json` if you point
+`HADES_CLAUDE_SETTINGS` to a file of your own.
 
-## Primeiros passos
+## First steps
 
 ```bash
-hades doctor                  # 1. pré-requisitos, máquina e instalação, com o comando que corrige cada item
-hades project resolve         # 2. o projeto ativo e o perfil do repo atual
+hades doctor                  # 1. prerequisites, machine and installation, with the command that fixes each item
+hades project resolve         # 2. the active project and the profile of the current repo
 ```
 
-O `hades doctor` acha a instância sozinho (a do projeto do diretório atual, como o `hades instance`), então roda em
-qualquer shell, sem carregar o `env.sh`. O passo 2 sai com `3` quando o repo ainda não tem perfil, o esperado na primeira vez: o passo 3 o cria. No Claude Code,
-dentro do clone do projeto:
+`hades doctor` finds the instance on its own (the one for the project in the current directory, like `hades instance`), so
+it runs in any shell, without loading `env.sh`. Step 2 exits with `3` when the repo has no profile yet, which is expected
+the first time: step 3 creates it. In Claude Code, inside the project's clone:
 
 ```text
-/hades project init           # 3. gera o perfil do repo (só grava com o seu ok)
-/hades env up                 # 4. sobe o ambiente local
-/hades                        # 5. o loop: inbox primeiro e, se nada estiver acionável, deliver
+/hades project init           # 3. generates the repo's profile (only saves with your ok)
+/hades env up                 # 4. starts the local environment
+/hades                        # 5. the loop: inbox first and, if nothing is actionable, deliver
 ```
 
-A infra, os dados e os serviços do projeto (docker, seeds) vêm do pacote do projeto, o plugin com `env.pack` (veja
-[Projetos e plugins](#projetos-e-plugins)). Sem plugin, o `install.sh` avisa que instala só a parte da máquina; você
-ainda tem o painel, o loop, a fila de gates, o Cerberus, a qualidade e as notificações, mas o ambiente local das PRs
-depende do plugin. Escreva ou instale um antes do passo 4.
+The project's infra, data and services (docker, seeds) come from the project's package, the plugin with `env.pack` (see
+[Projects and plugins](#projects-and-plugins)). Without a plugin, `install.sh` warns that it installs only the machine
+part; you still have the panel, the loop, the gate queue, Cerberus, quality and notifications, but the local environment for
+PRs depends on the plugin. Write or install one before step 4.
 
-Abra o painel:
+Open the panel:
 
 ```bash
 hades panel serve --port 21220      # http://127.0.0.1:21220
 ```
 
-Para ele subir com a máquina: Configurações → Painel → *Iniciar o painel automaticamente*.
+To start it with the machine: Configurações → Painel → *Iniciar o painel automaticamente* (Settings → Panel → Start the
+panel automatically).
 
-## Uso
+## Usage
 
-### No Claude Code (`/hades …`)
+### In Claude Code (`/hades …`)
 
 ```text
-/hades deliver SPEC-123            # leva a spec até a PR (para antes do merge)
-/hades inbox --pr 4937             # trata os reviews recebidos nessa PR
-/hades review --author fulano --max 3   # revisa 3 PRs do autor, em paralelo, como comentário
-/hades cascade                     # propaga a stack: merge da base, rebase, conflitos
-/hades orchestrate "migrar X"      # aloca agentes, escreve briefs, acompanha e audita
-/hades consolidate 101 102 103     # junta as PRs numa só, com um gate único
-/hades status                      # coletor + locks + escalações, só leitura
-/hades usage --days 7              # consumo de tokens por papel e dia
-/hades env up 4937 4959            # ambiente só com essas PRs
-/hades env doctor                  # diagnóstico
-/hades env onboard                 # o que falta configurar, recurso a recurso
+/hades deliver SPEC-123            # takes the spec to a PR (stops before the merge)
+/hades inbox --pr 4937             # handles the reviews received on that PR
+/hades review --author fulano --max 3   # reviews 3 PRs by the author, in parallel, as comments
+/hades cascade                     # propagates the stack: merge from base, rebase, conflicts
+/hades orchestrate "migrate X"     # allocates agents, writes briefs, monitors and audits
+/hades consolidate 101 102 103     # joins the PRs into one, with a single gate
+/hades status                      # collector + locks + escalations, read-only
+/hades usage --days 7              # token usage by role and day
+/hades env up 4937 4959            # environment with only these PRs
+/hades env doctor                  # diagnostics
+/hades env onboard                 # what is left to configure, feature by feature
 ```
 
-`--dry-run` em qualquer modo que escreve produz plano e relatório locais e não publica nada.
+`--dry-run` in any mode that writes produces a local plan and report and publishes nothing.
 
-| Modo | Faz |
+| Mode | What it does |
 |---|---|
-| `deliver` | spec → código → gates → `/review-agents` → PR |
-| `inbox` | triagem dos reviews recebidos nas suas PRs e correção dos achados vivos |
-| `review` | revisa PRs de terceiros em paralelo e publica como comentário |
-| `cascade` · `sweep` | cascata da stack de PRs nos quatro sentidos |
-| `orchestrate` · `consolidate` | aloca agentes pelo herdr, junta PRs numa só, com gate único |
-| `status` · `locks` · `answer` · `ready` · `watch` · `resume` | manutenção do loop |
-| `usage` | consumo de tokens por papel, agente e dia |
+| `deliver` | spec → code → gates → `/review-agents` → PR |
+| `inbox` | triages the reviews received on your PRs and fixes the findings that still apply |
+| `review` | reviews other people's PRs in parallel and publishes as a comment |
+| `cascade` · `sweep` | cascades the PR stack in all four directions |
+| `orchestrate` · `consolidate` | allocates agents through herdr, joins PRs into one, with a single gate |
+| `status` · `locks` · `answer` · `ready` · `watch` · `resume` | loop maintenance |
+| `usage` | token usage by role, agent and day |
 
-Cada PR tem um estado (`ci-red`, `conflict`, `needs-response`, `done-pending`…) calculado por um coletor só de leitura. O
-loop sabe o que fazer a seguir e para em `done-pending` (tudo pronto, esperando você): o merge é seu.
+Each PR has a state (`ci-red`, `conflict`, `needs-response`, `done-pending`…) computed by a read-only collector. The loop
+knows what to do next and stops at `done-pending` (everything ready, waiting for you): the merge is yours.
 
-### Na linha de comando (`hades …`)
+### On the command line (`hades …`)
 
 ```bash
-hades doctor --quick                          # diagnóstico rápido (exit 0 ok · 1 erro · 2 avisos)
-hades prs add 4937 && hades prs show          # conjunto de PRs do ambiente local
-hades rebuild-branch                          # reconstrói hades/local: base + PRs
-hades gate-lock run test --label meu-agente -- bun test    # gate pela fila de admissão
-hades gate-lock status                        # quem roda e quem espera, com a memória de cada gate
-hades wait ci 4937                            # espera o CI e sai com uma linha (rode em segundo plano)
-hades pr-loop-state --json --author @me       # estado de cada PR do loop (só leitura)
-hades quality list                            # regras de qualidade ligadas, injetadas nos briefs
-hades cerberus modos                          # modo de cada cabeça do Cerberus
-hades cerberus historico                      # o que cada guarda barrou
-hades config show                             # Configurações; `config set K=V` altera
-hades clean status                            # logs e disco; `clean run --dry-run` mostra o que liberaria
-hades notify test                             # notificação no desktop e no celular (ntfy)
-hades usage --days 7 --json                   # consumo de tokens
-hades plugins list                            # pacotes de plugin instalados
+hades doctor --quick                          # quick diagnostics (exit 0 ok · 1 error · 2 warnings)
+hades prs add 4937 && hades prs show          # set of PRs in the local environment
+hades rebuild-branch                          # rebuilds hades/local: base + PRs
+hades gate-lock run test --label my-agent -- bun test      # gate through the admission queue
+hades gate-lock status                        # who is running and who is waiting, with each gate's memory
+hades wait ci 4937                            # waits for CI and exits with one line (run it in the background)
+hades pr-loop-state --json --author @me       # state of each PR in the loop (read-only)
+hades quality list                            # quality rules turned on, injected into the briefs
+hades cerberus modos                          # mode of each Cerberus head
+hades cerberus historico                      # what each guard blocked
+hades config show                             # Settings; `config set K=V` changes them
+hades clean status                            # logs and disk; `clean run --dry-run` shows what it would free
+hades notify test                             # notification on desktop and phone (ntfy)
+hades usage --days 7 --json                   # token usage
+hades plugins list                            # installed plugin packages
 ```
 
-Sem argumento, `hades` imprime a lista de subcomandos. Argumentos e códigos de saída de cada um:
+With no argument, `hades` prints the list of subcommands. Arguments and exit codes for each one:
 [`reference/cli.md`](reference/cli.md).
 
-### Cerberus e painel
+### Cerberus and panel
 
-O Cerberus tem três cabeças, cada uma com um veredito e a evidência dele:
+Cerberus has three heads, each with a verdict and the evidence for it:
 
-| Cabeça | Observa |
+| Head | Watches |
 |---|---|
-| Porta | o que sai da máquina: push, comentário de PR, artefato, túnel, release |
-| Limiar | o que entra: plugin, `post-install.sh`, hooks, páginas e rotas do painel |
-| Vigília | o que acontece dentro: auditoria do DONE, coerência entre plano, registro e realidade |
+| Porta (door) | what leaves the machine: push, PR comment, artifact, tunnel, release |
+| Limiar (threshold) | what enters: plugin, `post-install.sh`, hooks, panel pages and routes |
+| Vigília (watch) | what happens inside: DONE audit, consistency between plan, record and reality |
 
-Cada cabeça tem um modo (`barra` ou `avisa`) em Configurações; exceção e mudança de modo só você abre.
+Each head has a mode (`barra`, block, or `avisa`, warn) in Settings; only you can open an exception or change a mode.
 
-O painel escuta em `http://127.0.0.1:21220` (porta configurável). Tem páginas como Visão geral, Branch e PRs, Fila de
-gates, Consumo, Orquestração, Revisões, Loop, Herdr, Logs, Notificações, Onboarding, Plugins, Qualidade, Cerberus e
-Configurações, mais a página Claude: um chat com o Claude Code, também pelo celular (PWA) por um túnel.
+The panel listens on `http://127.0.0.1:21220` (configurable port). It has pages such as Visão geral (Overview), Branch e PRs
+(Branch and PRs), Fila de gates (Gate queue), Consumo (Usage), Orquestração (Orchestration), Revisões (Reviews), Loop,
+Herdr, Logs, Notificações (Notifications), Onboarding, Plugins, Qualidade (Quality), Cerberus and Configurações (Settings),
+plus the Claude page: a chat with Claude Code, also from your phone (PWA) through a tunnel.
 
-## Arquitetura
+## Architecture
 
 ```mermaid
 flowchart TB
-  dev([Dev]) -->|/hades| skill[SKILL.md<br/>regras e modos]
+  dev([Dev]) -->|/hades| skill[SKILL.md<br/>rules and modes]
   dev -->|hades ...| cli
 
-  subgraph core [Núcleo - Bun + TypeScript, do fonte]
-    cli[CLI hades<br/>src/cli.ts] --> lib[lib comum<br/>config, instância, projeto, deps]
-    cli --> hook[hook de sessão<br/>src/hook.ts]
-    cli --> panel[painel<br/>servidor TS + interface TSX]
+  subgraph core [Core - Bun + TypeScript, from source]
+    cli[hades CLI<br/>src/cli.ts] --> lib[shared lib<br/>config, instance, project, deps]
+    cli --> hook[session hook<br/>src/hook.ts]
+    cli --> panel[panel<br/>TS server + TSX interface]
     cli --> cer{{Cerberus<br/>Porta · Limiar · Vigília}}
   end
 
   skill --> cli
-  hook -. barra gate fora da fila e polling .-> sess[Sessões do Claude Code]
-  cer -. veredito com evidência .-> out[push · PR · túnel · release]
-  cer -. veredito com evidência .-> inn[plugin · hook · rota do painel]
+  hook -. blocks gates outside the queue and polling .-> sess[Claude Code sessions]
+  cer -. verdict with evidence .-> out[push · PR · tunnel · release]
+  cer -. verdict with evidence .-> inn[plugin · hook · panel route]
 
-  subgraph loopb [Parte II - Loop]
-    coll[coletor de PRs<br/>só leitura] --> modes[deliver · inbox · review<br/>cascade · consolidate]
-    modes --> gl[fila de gates<br/>FIFO + teto de memória]
+  subgraph loopb [Part II - Loop]
+    coll[PR collector<br/>read-only] --> modes[deliver · inbox · review<br/>cascade · consolidate]
+    modes --> gl[gate queue<br/>FIFO + memory cap]
   end
-  subgraph envb [Parte I - Ambiente local]
-    br[hades/local<br/>base + PRs] --> infra[docker + serviços<br/>slice systemd]
+  subgraph envb [Part I - Local environment]
+    br[hades/local<br/>base + PRs] --> infra[docker + services<br/>systemd slice]
   end
   cli --> coll
   cli --> br
   gl --- infra
 
-  reg[(registro de dependências<br/>gh · docker · herdr · systemd · devtunnel · git)] -.-> cli
-  prof[perfil do projeto<br/>~/.claude/hades/packs] --> cli
-  plug[plugin do projeto<br/>env/ + panel/api.ts] --> panel
-  state[(estado fora do repo<br/>~/.claude/hades)] --- cli
+  reg[(dependency registry<br/>gh · docker · herdr · systemd · devtunnel · git)] -.-> cli
+  prof[project profile<br/>~/.claude/hades/packs] --> cli
+  plug[project plugin<br/>env/ + panel/api.ts] --> panel
+  state[(state outside the repo<br/>~/.claude/hades)] --- cli
 ```
 
-A Hades tem duas partes que dividem a fila de gates, as Configurações e o painel:
+Hades has two parts that share the gate queue, the Settings and the panel:
 
-- Parte I, ambiente local: roda o estado mais recente de um conjunto de PRs para validação manual. Branch `hades/local`
-  (base do projeto mais as PRs, reconstruída em ordem topológica), infra em docker própria, serviços sob um teto de
-  memória, dados e processos de apoio do projeto, painel e túnel. O ambiente cede: se um gate pesado espera memória, ele
-  pausa sem perder dados e volta quando a fila esvazia.
-- Parte II, loop de engenharia: orquestra o que já existe, em vez de reescrevê-lo (modos na tabela de [Uso](#uso)).
+- Part I, local environment: runs the latest state of a set of PRs for manual validation. `hades/local` branch (the
+  project's base plus the PRs, rebuilt in topological order), its own docker infra, services under a memory cap, the
+  project's data and support processes, panel and tunnel. The environment yields: if a heavy gate is waiting for memory, it
+  pauses without losing data and comes back when the queue empties.
+- Part II, engineering loop: orchestrates what already exists instead of rewriting it (modes in the table under
+  [Usage](#usage)).
 
-A skill é global e o projeto é um perfil. Estado, locks e relatórios ficam em `~/.claude/hades/`, por repositório e não
-por clone, e nunca dentro da árvore do projeto. A fila de gates é única para o loop e para o ambiente: um gate pesado por
-vez, com orçamento de memória. Detalhes em [`reference/architecture.md`](reference/architecture.md).
+The skill is global and the project is a profile. State, locks and reports are kept in `~/.claude/hades/`, per repository
+and not per clone, and never inside the project tree. There is a single gate queue for the loop and the environment: one
+heavy gate at a time, with a memory budget. Details in [`reference/architecture.md`](reference/architecture.md).
 
-| Onde | O quê |
+| Where | What |
 |---|---|
-| `src/` | a CLI `hades`, a lib comum, o hook e o painel |
-| `kit/` | a parte da máquina: instalação, configuração, diagnóstico, onboarding, túnel, notificações |
-| `loop/` | coletor de PRs, esquemas, Cerberus (guardas) e testes |
-| `reference/` | uma referência por assunto (painel, projetos, Cerberus, qualidade, túnel…) |
-| `quality/` | catálogo de regras de qualidade (`base.json`) e pacotes |
-| `stacks/` | pacotes de stack (como o hook e a fila medem e classificam um gate) |
+| `src/` | the `hades` CLI, the shared lib, the hook and the panel |
+| `kit/` | the machine part: installation, configuration, diagnostics, onboarding, tunnel, notifications |
+| `loop/` | PR collector, schemas, Cerberus (guards) and tests |
+| `reference/` | one reference per topic (panel, projects, Cerberus, quality, tunnel…) |
+| `quality/` | quality rule catalog (`base.json`) and packs |
+| `stacks/` | stack packs (how the hook and the queue measure and classify a gate) |
 
-## Configuração
+## Configuration
 
-Os parâmetros ficam no `config.env` da instância, com padrões em `kit/config.tsv`; ninguém edita o arquivo à mão:
+The parameters are in the instance's `config.env`, with defaults in `kit/config.tsv`; nobody edits the file by hand:
 
 ```bash
-hades config show                          # todas as chaves, valor e descrição
+hades config show                          # all keys, value and description
 hades config get HADES_SLICE_MAX
-hades config set HADES_SLICE_MAX=4G        # grava; pela CLI o que exige reinício é aplicado à parte (o painel aplica)
-hades config export                        # leva suas configurações para outra instalação
-hades config import <arquivo> --dry-run
+hades config set HADES_SLICE_MAX=4G        # saves; from the CLI, what needs a restart is applied separately (the panel applies it)
+hades config export                        # takes your settings to another installation
+hades config import <file> --dry-run
 ```
 
-O mesmo está no painel, em Configurações (com busca, exportar e importar). Algumas chaves:
+The same is available in the panel, under Settings (with search, export and import). Some keys:
 
-| Chave | Efeito |
+| Key | Effect |
 |---|---|
-| `HADES_SLICE_MAX` · `HADES_SLICE_HIGH` | teto e pressão de memória de tudo o que o Hades roda |
-| `HADES_PANEL_PORT` · `HADES_PANEL_AUTOSTART` | porta e início automático (`off`, `login` ou `boot`) do painel |
-| `HADES_NOTIFY` · `HADES_NOTIFY_NTFY` | notificações no desktop e no celular |
-| `HADES_CHAT` | liga e desliga o chat com o Claude no painel |
-| `HADES_CEDE` | liga e desliga a regra de o ambiente ceder a um gate que espera memória (`0` desliga) |
-| `HADES_CERBERUS_*` | modo e limites de cada cabeça |
+| `HADES_SLICE_MAX` · `HADES_SLICE_HIGH` | memory cap and memory pressure for everything Hades runs |
+| `HADES_PANEL_PORT` · `HADES_PANEL_AUTOSTART` | port and automatic start (`off`, `login` or `boot`) of the panel |
+| `HADES_NOTIFY` · `HADES_NOTIFY_NTFY` | notifications on desktop and phone |
+| `HADES_CHAT` | turns the chat with Claude in the panel on and off |
+| `HADES_CEDE` | turns on and off the rule that the environment yields to a gate waiting for memory (`0` turns it off) |
+| `HADES_CERBERUS_*` | mode and limits of each head |
 
-Variáveis de ambiente úteis: `HADES_WT` (worktree), `HADES_DATA` (pasta de dados), `HADES_WORK_ROOT` (raiz do estado do
-loop), `HADES_BUN` (outro executável do Bun) e, para a release, `HADES_NAME_GUARD` e `HADES_DOMAIN_GUARD` (`report` ou
-`strict`: guardas de nome de projeto e de domínio).
+Useful environment variables: `HADES_WT` (worktree), `HADES_DATA` (data folder), `HADES_WORK_ROOT` (root of the loop's
+state), `HADES_BUN` (another Bun executable) and, for the release, `HADES_NAME_GUARD` and `HADES_DOMAIN_GUARD` (`report` or
+`strict`: project name and domain guards).
 
-Para mudar o combinado de memória, desligue a regra de ceder (`HADES_CEDE=0`), peça uma exceção ao Cerberus ou, se você
-sabe que não há outra sessão rodando, libere a fila no pedido.
+To change the memory arrangement, turn off the yield rule (`HADES_CEDE=0`), ask Cerberus for an exception or, if you know
+that no other session is running, release the queue in your request.
 
-Qualidade: o catálogo traz regras genéricas de engenharia (linguagem, framework, práticas, estilo, testes, banco), em
-pacotes que você liga e desliga (`hades quality on|off [--pack <id>]`). As ligadas entram nos briefs e nas fases do loop;
-as do projeto vêm do perfil e valem por cima. Ver [`reference/quality.md`](reference/quality.md).
+Quality: the catalog has generic engineering rules (language, framework, practices, style, tests, database), in packs that
+you turn on and off (`hades quality on|off [--pack <id>]`). The ones turned on go into the briefs and the loop phases; the
+project's own come from the profile and take precedence. See [`reference/quality.md`](reference/quality.md).
 
-Acesso remoto: o painel de fora passa por um devtunnel. A Hades prepara o túnel e entrega os comandos; publicar o acesso
-e fazer login são passos seus, e o painel ainda exige a chave. Ver [`reference/tunnel.md`](reference/tunnel.md) e
-`hades onboard`.
+Remote access: from outside, the panel goes through a devtunnel. Hades prepares the tunnel and gives you the commands;
+publishing the access and logging in are your steps, and the panel still requires the key. See
+[`reference/tunnel.md`](reference/tunnel.md) and `hades onboard`.
 
-## Projetos e plugins
+## Projects and plugins
 
-O núcleo não conhece projeto: o texto específico (fluxo de entrega, gates, invariantes, vocabulário, ambiente) mora num
-pacote de projeto, e o `profile.json` dele diz o que o núcleo deve ler. O projeto ativo é o do repo do diretório atual
-(`remote.origin.url` → perfil em `~/.claude/hades/packs/`).
+The core knows no project: the specific text (delivery flow, gates, invariants, vocabulary, environment) lives in a project
+package, and its `profile.json` says what the core must read. The active project is the one for the repo in the current
+directory (`remote.origin.url` → profile in `~/.claude/hades/packs/`).
 
 ```bash
-hades project resolve        # qual projeto, qual perfil (sai 3 sem perfil, 4 fora de repo)
-hades project validate       # confere o perfil
-hades project core-check     # a faixa `core` do perfil contra a versão do núcleo
+hades project resolve        # which project, which profile (exits 3 with no profile, 4 outside a repo)
+hades project validate       # checks the profile
+hades project core-check     # the profile's `core` range against the core version
 ```
 
-Um pacote pode ser um plugin: acrescenta ao núcleo o ambiente do projeto (`env/`: infra, dados, serviços), páginas e
-rotas do painel e diagnósticos. O contrato:
+A package can be a plugin: it adds to the core the project's environment (`env/`: infra, data, services), panel pages and
+routes, and diagnostics. The contract:
 
-- o perfil declara a faixa `core` que suporta; desde a 5.0.0 o contrato exige `core >=5`, e o `install.sh` recusa núcleo
-  fora da faixa;
-- as rotas e ações do painel vêm de `panel/api.ts`, carregado uma vez por um host em processo à parte; os tipos estão em
+- the profile declares the `core` range it supports; since 5.0.0 the contract requires `core >=5`, and `install.sh` refuses
+  a core outside the range;
+- the panel's routes and actions come from `panel/api.ts`, loaded once by a host in a separate process; the types are in
   `src/panel/plugin-api.ts`;
-- páginas em `panel/ui/`, diagnósticos em `doctor.sh` e `checks/`.
+- pages in `panel/ui/`, diagnostics in `doctor.sh` and `checks/`.
 
-Instalar, atualizar e desligar passa pela página Plugins do painel ou por `hades plugins add <url>`, `update`, `enable`,
-`disable` e `remove`, sempre com a prévia do commit e do que vai executar, e pelo Limiar do Cerberus. Para escrever o
-primeiro perfil, use `/hades project init`; os formatos estão em [`reference/projects.md`](reference/projects.md).
+Installing, updating and turning off go through the panel's Plugins page or `hades plugins add <url>`, `update`, `enable`,
+`disable` and `remove`, always with a preview of the commit and of what it will run, and through Cerberus's Limiar. To write
+the first profile, use `/hades project init`; the formats are in [`reference/projects.md`](reference/projects.md).
 
-## Contribuição
+## Contributing
 
-Issues e PRs são bem-vindas. O caminho completo, do fork à PR, está no [`CONTRIBUTING.md`](CONTRIBUTING.md). Para bug ou
-pedido, abra uma issue pelos modelos; para vulnerabilidade, siga o [`SECURITY.md`](SECURITY.md), nunca uma issue pública.
+Issues and PRs are welcome. The full path, from fork to PR, is in [`CONTRIBUTING.md`](CONTRIBUTING.md). For a bug or a
+request, open an issue using the templates; for a vulnerability, follow [`SECURITY.md`](SECURITY.md), never a public issue.
 
-## Segurança
+## Security
 
-A Hades roda com as suas permissões, na sua máquina. O Cerberus barra e avisa, mas não é um sandbox: o que você instala e
-aprova (o `curl … | bash` do Bun, o `post-install.sh`, os plugins) executa como você. Estado, locks e configuração ficam
-em `~/.claude/hades/`, e o hook e o comando em `~/.claude/settings.json` e `~/.claude/commands/hades.md`, mais as units,
-a slice e os timers de usuário do systemd; nada dentro do repositório do projeto.
+Hades runs with your permissions, on your machine. Cerberus blocks and warns, but it is not a sandbox: what you install and
+approve (Bun's `curl … | bash`, `post-install.sh`, the plugins) runs as you. State, locks and configuration are kept in
+`~/.claude/hades/`, and the hook and the command in `~/.claude/settings.json` and `~/.claude/commands/hades.md`, plus the
+systemd user units, slice and timers; nothing inside the project's repository.
 
-Com o túnel do painel no ar, o painel, o chat e os terminais ficam ao alcance de quem passa pelas duas camadas (a conta
-dona do túnel e a chave de acesso): trate a chave como uma senha de shell. O painel escuta só em `127.0.0.1`, confere
-`Host` e `Origin` e roda o chat sempre em `--permission-mode auto`. O modelo de ameaça, camada por camada, e como reportar
-uma vulnerabilidade em privado estão no [`SECURITY.md`](SECURITY.md).
+With the panel's tunnel up, the panel, the chat and the terminals are within reach of anyone who gets through both layers
+(the account that owns the tunnel and the access key): treat the key like a shell password. The panel listens only on
+`127.0.0.1`, checks `Host` and `Origin` and always runs the chat in `--permission-mode auto`. The threat model, layer by
+layer, and how to report a vulnerability in private are in [`SECURITY.md`](SECURITY.md).
 
-## Glossário
+## Glossary
 
-- A Hades é a skill (o que você instala em `~/.claude/skills/hades`); o Hades é o ambiente local no ar (branch, infra,
-  serviços e painel).
-- Você é quem instala e opera; o mantenedor da skill revisa as contribuições e publica as versões.
-- Gate é uma checagem pesada antes da PR (tipos, testes, build) que passa por uma fila com teto de memória.
-- Spec é a especificação escrita do que entregar; stack de PRs é uma cadeia de PRs em que cada uma parte da anterior.
-- herdr é o multiplexador de agentes do terminal que a Hades usa para orquestrar.
-- Slice é o grupo de memória do systemd em que tudo o que o Hades roda fica contido.
+- Hades, the skill, is what you install in `~/.claude/skills/hades`; Hades, the environment, is the local environment that
+  is up (branch, infra, services and panel).
+- You are the person who installs and operates it; the skill maintainer reviews contributions and publishes versions.
+- A gate is a heavy check before the PR (types, tests, build) that goes through a queue with a memory cap.
+- A spec is the written specification of what to deliver; a PR stack is a chain of PRs in which each one starts from the
+  previous one.
+- herdr is the terminal agent multiplexer that Hades uses to orchestrate.
+- A slice is the systemd memory group that contains everything Hades runs.
 
-## Licença
+## License
 
-Distribuída sob a [licença MIT](LICENSE), Copyright (c) 2026 Hadson Ramalho.
+Distributed under the [MIT license](LICENSE), Copyright (c) 2026 Hadson Ramalho.
 
-O painel redistribui bibliotecas, fontes e código de terceiros (React, lucide-react, marked, mermaid, htm, motion,
-Tailwind, Figtree, Geist Mono, Marcellus, o tour de tonghohin, o Number Ticker do Magic UI e o padrão de componentes do
-shadcn/ui), cada um sob a própria licença. A lista, com versão, origem e o texto de cada licença, está em
+The panel redistributes third-party libraries, fonts and code (React, lucide-react, marked, mermaid, htm, motion, Tailwind,
+Figtree, Geist Mono, Marcellus, the tour by tonghohin, the Number Ticker from Magic UI and the component pattern from
+shadcn/ui), each under its own license. The list, with version, origin and the text of each license, is in
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

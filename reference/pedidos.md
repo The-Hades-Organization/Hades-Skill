@@ -111,7 +111,7 @@ Pedido do dono → comando e referência, por tema. Na dúvida entre duas linhas
 | Pedido | Como |
 |---|---|
 | algo que a skill não cobre | Fase 8 (`reference/evolving.md`) — termina em `hades-skill-v<versão>.tar.gz` |
-| "gera o pacote da skill" | `kit/skill-release.sh release patch "<resumo>"` (ou `check` para só validar). A instalação principal é `git clone` + `kit/install.sh` (README §Instalação); o `.tar.gz` é a alternativa sem git |
+| "gera o pacote da skill" | `kit/skill-release.sh release patch "<resumo>"` (ou `check` para só validar). A instalação principal é `git clone` + `kit/install.sh` (`README.pt-BR.md` §Instalação); o `.tar.gz` é a alternativa sem git |
 | "devolve a melhoria ao repo da skill" · "manda essa evolução para o mantenedor da skill" · "abre PR da skill" | `hades contrib suggest\|prepare\|pr\|html`: só o núcleo, varredura de nome/domínio/segredo; com acesso de escrita prepara a PR e só abre com confirmação, sem acesso grava `~/.claude/hades/contrib/<slug>.html` (`reference/contrib.md`) |
 | "publica o acompanhamento da orquestração" · "atualiza a página do acompanhamento" · "gera o HTML offline" | `hades minos publish orquestracao <plano.md> [--html <arquivo>] [--team]` prepara a página (Cerberus antes); você publica o arquivo com a ferramenta Artifact e grava o link com `hades minos link <saída> <url>` (`reference/minos.md`) |
 | "explica esse código numa página" · "faz uma página explicando o fluxo X" · "documenta como isso funciona para o time" | `hades minos schema explicacao` → sessão lê o código e grava o JSON no scratchpad → `hades minos publish explicacao <dados.json>` → Artifact → `hades minos link` (`reference/minos.md` §Quando usar) |

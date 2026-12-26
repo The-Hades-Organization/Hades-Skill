@@ -70,9 +70,11 @@ hades deps need gh docker   # exits 69 if any is missing
 On macOS, before installing:
 
 ```bash
-brew install bash jq          # macOS ships /bin/bash 3.2; the kit needs 4+ first in PATH
-brew install coreutils        # only to run the test suite (GNU timeout, stat -c, sha256sum)
+brew install bash jq
 ```
+
+macOS ships `/bin/bash` 3.2 and the kit needs 4+ first in `PATH`. To run the test suite, also install `coreutils` (GNU
+`timeout`, `stat -c`, `sha256sum`).
 
 Differences on macOS: the gate queue measures memory through `kern.memorystatus_level` (the same number as
 `memory_pressure`) instead of `MemAvailable` and runs without a memory cap (there is no `systemd-run`). `hades logrotate`
@@ -81,29 +83,35 @@ whoever has the file open.
 
 ## Installation
 
-The skill lives in `~/.claude/skills/hades`. Install Bun and clone the repository to that path:
+The skill lives in `~/.claude/skills/hades`. If you don't have Bun yet, run its installer (you can read the script at
+<https://bun.sh/install> first) and open a new terminal:
 
 ```bash
-curl -fsSL https://bun.sh/install | bash     # runs the Bun installer; check the script at https://bun.sh
+curl -fsSL https://bun.sh/install | bash
+```
+
+Clone the repository:
+
+```bash
 mkdir -p ~/.claude/skills
 git clone https://github.com/The-Hades-Organization/Hades-Skill ~/.claude/skills/hades
 ```
 
 There is no build and no `bun install` needed to run it: the CLI runs from source (`bun install` is for contributors).
-Create the `hades` shortcut; the skill does not write an alias to your shell:
+Create the `hades` shortcut; the skill does not write an alias to your shell. To keep it, put the line in `~/.bashrc` or
+`~/.zshrc` too:
 
 ```bash
-alias hades='bun ~/.claude/skills/hades/src/cli.ts'    # put it in ~/.bashrc or ~/.zshrc
+alias hades='bun ~/.claude/skills/hades/src/cli.ts'
 ```
 
 Install the environment from a clone of the project with `origin` on GitHub (without it, `install.sh` stops with the error
 `não tem remote.origin.url`, meaning "has no remote.origin.url") and with `gh` logged in (`gh auth login`); `install.sh`
 fetches the base with the `gh` credential, without touching your git configuration. It creates `<clone>-hades` on the
 `hades/local` branch, the data in `<worktree>-data` and the memory slice, turns on `rerere` and registers the skill's hook
-in `~/.claude/settings.json`:
+in `~/.claude/settings.json`. In the folder of the project's clone:
 
 ```bash
-cd <project-clone>
 ~/.claude/skills/hades/kit/install.sh
 hades doctor
 ```
@@ -114,12 +122,14 @@ secrets that are already saved. Several instances can coexist on the same machin
 
 ### Uninstall
 
+In the folder of the project's clone:
+
 ```bash
-cd <project-clone>
-~/.claude/skills/hades/kit/uninstall.sh            # only shows the plan; nothing changes
-~/.claude/skills/hades/kit/uninstall.sh --yes      # applies it
-~/.claude/skills/hades/kit/uninstall.sh --purge --yes   # also the worktree, data folder and state
+~/.claude/skills/hades/kit/uninstall.sh
 ```
+
+This only shows the plan; nothing changes. With `--yes` it applies the plan, and with `--purge --yes` it also removes the
+worktree, the data folder and the state.
 
 It undoes `install.sh` for one instance; what belongs to the whole machine (hook and `/hades`) only goes away with the last one.
 What stays and why, and the safety rules: [`reference/cli.md`](reference/cli.md) §uninstall.
@@ -199,7 +209,7 @@ panel automatically).
 /hades deliver SPEC-123            # takes the spec to a PR (stops before the merge)
 /hades inbox --pr 4937             # handles the reviews received on that PR
 /hades review --author fulano --max 3   # reviews 3 PRs by the author, in parallel, as comments
-/hades cascade                     # propagates the stack: merge from base, rebase, conflicts
+/hades cascade                     # propagates the stack: merge from base (never rebase), conflicts
 /hades orchestrate "migrate X"     # allocates agents, writes briefs, monitors and audits
 /hades consolidate 101 102 103     # joins the PRs into one, with a single gate
 /hades status                      # collector + locks + escalations, read-only

@@ -49,6 +49,28 @@ describe("HADES_MINOS_IMPL", () => {
     expect(r.out).toBe("");
   });
 
+  test("dado rust e um binário que conhece o open --local, então a opção passa", () => {
+    const bin = join(root, "minos-novo");
+    writeFileSync(bin, '#!/bin/sh\n[ $# = 0 ] && { echo "open <saída> [--local] [--print]" >&2; exit 2; }\necho "argv:$*"\n');
+    chmodSync(bin, 0o755);
+    const r = hades(["minos", "open", "proposta-x", "--local"], { HADES_MINOS_IMPL: "rust", HADES_MINOS_BIN: bin });
+    expect(r.out).toBe("argv:open proposta-x --local\n");
+    expect(r.code).toBe(0);
+  });
+
+  test("dado rust e um binário antigo, então o open --local para com 69 sem abrir nada, e o open comum passa", () => {
+    const bin = join(root, "minos-antigo");
+    writeFileSync(bin, '#!/bin/sh\n[ $# = 0 ] && { echo "open <saída> [--print]" >&2; exit 2; }\necho "argv:$*"\n');
+    chmodSync(bin, 0o755);
+    const env = { HADES_MINOS_IMPL: "rust", HADES_MINOS_BIN: bin };
+    const r = hades(["minos", "open", "proposta-x", "--local"], env);
+    expect(r.code).toBe(69);
+    expect(r.err).toContain("não conhece `open --local`");
+    expect(r.err).toContain("cli_minos_binary_old");
+    expect(r.out).toBe("");
+    expect(hades(["minos", "open", "proposta-x"], env).out).toBe("argv:open proposta-x\n");
+  });
+
   test("dado valor inválido, então 2", () => {
     const r = hades(["minos", "list"], { HADES_MINOS_IMPL: "go" });
     expect(r.code).toBe(2);

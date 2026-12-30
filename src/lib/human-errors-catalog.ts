@@ -34,6 +34,7 @@ export const CLI_ERRORS = {
   gateNotAdmitted: "gate_not_admitted",
   agentNameMissing: "cli_agent_name_missing",
   projectFieldMissing: "cli_project_field_missing",
+  minosBinaryOld: "cli_minos_binary_old",
 } as const;
 
 /** Códigos das recusas do hook que barra comando de ferramenta do Claude (a razão sai em stderr, com exit 2). */
@@ -115,6 +116,12 @@ export const HUMAN_ERRORS: Readonly<Record<string, HumanError>> = {
     cause: "`hades project get` e `ref` leem um campo ou nome do perfil do projeto, e o comando veio sem ele.",
     action: "Informe o campo (`hades project get <campo>`, `hades project ref <nome>`). Para ver o que existe, rode `hades project resolve`.",
     ref: "reference/projects.md §Perfil de projeto (`hades.profile/1`)",
+  },
+  [CLI_ERRORS.minosBinaryOld]: {
+    title: "O binário do Minos é antigo",
+    cause: "Com `HADES_MINOS_IMPL=rust` o `hades minos` chama o binário `minos`, e o que está instalado é de antes do `open --local`.",
+    action: "Atualize o binário `minos` (o de `HADES_MINOS_BIN` ou o do PATH), ou volte a `HADES_MINOS_IMPL=ts` em Configurações, grupo Minos.",
+    ref: "reference/minos.md §Implementação em Rust (`HADES_MINOS_IMPL`)",
   },
   [CLI_ERRORS.gateNotAdmitted]: {
     title: "A fila de gates não liberou a sua vez",

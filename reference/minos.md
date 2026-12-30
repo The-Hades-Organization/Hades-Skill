@@ -10,7 +10,7 @@ em **página**, o Cerberus confere, e a sessão publica.
 Padrão `ts`: nada muda. Com `HADES_MINOS_IMPL=rust` (Configurações, grupo Minos) o `hades minos ...` delega ao binário
 `minos`: o de `HADES_MINOS_BIN`, senão o do PATH. Argumentos, stdin, stdout, stderr e código de saída passam sem mudança.
 Sem o binário o comando falha com a mensagem e o código 69 (dependência ausente), sem voltar ao TS em silêncio; valor fora de
-`ts|rust` sai com 2. A publicação pelo painel segue na lib TS. Os dois lados gravam o `$D/minos/outputs.json` sob flock de
+`ts|rust` sai com 2. Um binário antigo, sem o `open --local`, também para com 69 e pede a atualização: nada é aberto. A publicação pelo painel segue na lib TS. Os dois lados gravam o `$D/minos/outputs.json` sob flock de
 `$D/minos/.lock` (ler, mesclar e gravar), então publicações simultâneas pelo TS e pelo binário não perdem saída.
 
 ## Divisão de trabalho
@@ -127,6 +127,9 @@ serve ao Artifact e ao `--html` offline.
 3. `hades minos link <saída> <url>` grava o link devolvido pela ferramenta (só `https://claude.ai/…`). Daí em diante o
    `publish` imprime esse link e a sessão republica nele.
 4. `hades minos open <saída>` abre o link registrado (ou a página local, se não houver link).
+   - `--local` abre o `index.html` gerado nesta máquina mesmo com link registrado. Se o arquivo não existe mais, o comando
+     sai com 1 e mostra o `hades minos publish` que o gera de novo; nunca abre o link no lugar.
+   - `--print` só mostra o destino, sem abrir; vale junto com `--local`.
 
 A saída do `publish` (para a sessão):
 

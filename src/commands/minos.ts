@@ -1,17 +1,17 @@
 // `hades minos`: prepara as saídas da Hades para quem está fora do painel (reference/minos.md). Publicar num Artifact é
 // ação da sessão do Claude, não da CLI: o `publish` grava a página e devolve o que a sessão deve publicar.
 import { join, resolve } from "node:path";
-import { readText } from "../lib/fs.ts";
+import { isFile, readText } from "../lib/fs.ts";
 import { stateDir } from "../lib/kit.ts";
 import { MODELS, isModelId } from "../lib/minos-model.ts";
 import { publish } from "../lib/minos-publish.ts";
-import { ARTIFACT_HOST, isOutputId, parseArtifactUrl, readOutputs, saveOutput } from "../lib/minos-store.ts";
+import { ARTIFACT_HOST, isOutputId, parseArtifactUrl, readOutputs, saveOutput, type OutputRecord } from "../lib/minos-store.ts";
 import { EXIT, out } from "../lib/output.ts";
 import { skillRoot } from "../lib/paths.ts";
 import { run, which } from "../lib/proc.ts";
 import { configValue } from "../lib/work.ts";
 
-export const USAGE = `hades minos list | schema <modelo> | publish <modelo> <fonte> [--html <arquivo>] [--team] | link <saída> <url> | open <saída> [--print]
+export const USAGE = `hades minos list | schema <modelo> | publish <modelo> <fonte> [--html <arquivo>] [--team] | link <saída> <url> | open <saída> [--local] [--print]
   list      os modelos e as saídas já preparadas, com o link registrado de cada uma
   schema    o esqueleto JSON de um modelo de documento (explicacao, proposta), para a sessão preencher
   publish   monta a página do modelo, passa o Cerberus e grava; devolve o arquivo que a sessão publica com a ferramenta
@@ -19,7 +19,8 @@ export const USAGE = `hades minos list | schema <modelo> | publish <modelo> <fon
             JSON de dados (explicacao, proposta). --html grava só o arquivo offline.
             --team é a página do time: recusa enquanto HADES_MINOS_TEAM=0
   link      grava o link devolvido pela ferramenta Artifact (https://${ARTIFACT_HOST}/…/artifact/<id>)
-  open      abre o link registrado, ou a página local se não houver link (--print só mostra o destino)`;
+  open      abre o link registrado, ou a página local se não houver link (--print só mostra o destino).
+            --local abre a página local mesmo com link registrado; sem o arquivo, falha e diz como gerar de novo`;
 
 const OPEN_TIMEOUT_MS = 5000;
 const teamEnabled = (): boolean => configValue("HADES_MINOS_TEAM", "0") === "1";
@@ -107,13 +108,22 @@ function link(args: string[]): number {
   return EXIT.ok;
 }
 
+/** Same text as `pagina_local` in the Rust Minos (crates/minos-core/src/store.rs). */
+const missingPage = (id: string, o: OutputRecord): string =>
+  `a página local de ${id} não existe: ${o.file}\ngere de novo: hades minos publish ${o.model} ${o.plan}${o.scope === "team" ? " --team" : ""}`;
+
 function open(args: string[]): number {
   const printOnly = args.includes("--print");
-  const [id, ...extra] = args.filter((a) => a !== "--print");
+  const local = args.includes("--local");
+  const [id, ...extra] = args.filter((a) => a !== "--print" && a !== "--local");
   if (id === undefined || extra.length) return usage("open pede <saída>");
   const current = isOutputId(id) ? readOutputs(stateDir())[id] : undefined;
   if (!current) return usage(`saída desconhecida: ${id} (hades minos list)`);
-  const target = current.url ?? current.file;
+  if (local && !isFile(current.file)) {
+    process.stderr.write(`${missingPage(id, current)}\n`);
+    return EXIT.fail;
+  }
+  const target = local ? current.file : (current.url ?? current.file);
   out(target);
   const opener = ["xdg-open", "open"].find((c) => which(c) !== undefined);
   if (!printOnly && opener) run(opener, [target], { timeoutMs: OPEN_TIMEOUT_MS });

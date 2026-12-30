@@ -10,8 +10,9 @@ type Command = (args: string[]) => number | Promise<number>;
 /**
  * `HADES_<NOME>_IMPL=rust`: o `hades <nome>` vira o binário `<nome>` (HADES_<NOME>_BIN, senão o do PATH), com stdio e código repassados.
  * `prefix` vai antes dos argumentos (`hades cerberus-check <alvo>` vira `cerberus check <alvo>`).
+ * `check` confere, antes de delegar, se o binário achado dá conta destes argumentos; se não, encerra com o erro.
  */
-async function delegateOr(name: string, ts: () => Promise<Command>, prefix: string[] = []): Promise<Command> {
+async function delegateOr(name: string, ts: () => Promise<Command>, prefix: string[] = [], check?: (bin: string, args: string[]) => void): Promise<Command> {
   const upper = name.toUpperCase();
   const { configValue } = await import("./lib/work.ts");
   const impl = configValue(`HADES_${upper}_IMPL`, "ts");
@@ -23,6 +24,7 @@ async function delegateOr(name: string, ts: () => Promise<Command>, prefix: stri
     die(`HADES_${upper}_IMPL=rust, mas o binário \`${name}\` não está no PATH nem em HADES_${upper}_BIN. Instale-o ou volte a HADES_${upper}_IMPL=ts.`, EXIT.missingDependency);
   }
   return (args) => {
+    check?.(bin, args);
     const r = spawnSync(bin, [...prefix, ...args], { stdio: "inherit" });
     if (r.error) die(`não consegui executar ${bin}: ${r.error.message}`, EXIT.missingDependency);
     return r.status ?? EXIT.fail;
@@ -86,7 +88,7 @@ const commands: Record<string, () => Promise<Command>> = {
   moirai: () => delegateOr("moirai", async () => (await import("./commands/moirai.ts")).moiraiCommand),
   caronte: () => delegateOr("caronte", async () => (await import("./commands/caronte.ts")).caronteCommand),
   canvas: async () => (await import("./commands/canvas.ts")).canvasCommand,
-  minos: () => delegateOr("minos", async () => (await import("./commands/minos.ts")).minosCommand),
+  minos: async () => delegateOr("minos", async () => (await import("./commands/minos.ts")).minosCommand, [], (await import("./lib/minos-binary.ts")).requireOpenLocal),
   "write-check": async () => (await import("./commands/write-check.ts")).writeCheckCommand,
   memory: async () => (await import("./commands/memory.ts")).memoryCommand,
   explain: async () => (await import("./commands/explain.ts")).explainCommand,

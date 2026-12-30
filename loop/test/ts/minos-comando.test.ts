@@ -1,7 +1,7 @@
 // Grupo minos-comando: `hades minos` de ponta a ponta com dados e HOME do rig (nunca o ambiente real, nunca rede).
 // O ponto central: a guarda roda antes de qualquer saída; recusado, nada fica em $D/minos.
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { BUN, Rig, SKILL, kv } from "./lib/rig";
 
 const r = new Rig().setup();
@@ -126,6 +126,79 @@ describe("hades minos publish: saída, link e abertura", () => {
 
   test("dado saída inexistente, quando abre, então recusa", () => {
     expect(minos(["open", "orquestracao-nao-existe", "--print"]).rc).not.toBe(0);
+  });
+});
+
+describe("hades minos open --local", () => {
+  const PAGINA = `${MINOS}/${SAIDA}/index.html`;
+  const ABERTO = `${r.T}/aberto.txt`;
+  const BIN = `${r.T}/abridor`;
+  // the fake opener comes first in PATH and only records the target
+  const abrir = (...args: string[]) => minos(["open", ...args], { PATH: `${BIN}:${process.env.PATH}` });
+  const aberto = (): string => (existsSync(ABERTO) ? readFileSync(ABERTO, "utf8") : "");
+
+  beforeEach(() => {
+    rmSync(ABERTO, { force: true });
+    mkdirSync(BIN, { recursive: true });
+    writeFileSync(`${BIN}/xdg-open`, `#!/bin/sh\nprintf '%s\\n' "$*" >>'${ABERTO}'\n`);
+    chmodSync(`${BIN}/xdg-open`, 0o755);
+    const p = minos(["publish", "orquestracao", PLANO]); expect(p.rc, p.out).toBe(0);
+  });
+  const comLink = () => expect(minos(["link", SAIDA, URL_ARTIFACT]).rc).toBe(0);
+
+  test("dado link registrado, quando abre com --local, então abre o arquivo", () => {
+    comLink();
+    const a = abrir(SAIDA, "--local");
+    expect(a.rc, a.out).toBe(0);
+    expect(a.out.trim()).toBe(PAGINA);
+    expect(aberto()).toBe(`${PAGINA}\n`);
+  });
+
+  test("dado link registrado, quando abre sem --local, então segue abrindo o link", () => {
+    comLink();
+    expect(abrir(SAIDA).rc).toBe(0);
+    expect(aberto()).toBe(`${URL_ARTIFACT}\n`);
+  });
+
+  test("dado saída sem link, quando abre com --local, então abre o arquivo", () => {
+    expect(abrir("--local", SAIDA).rc).toBe(0);
+    expect(aberto()).toBe(`${PAGINA}\n`);
+  });
+
+  test("dado --local e --print, então mostra o arquivo sem abrir nada", () => {
+    comLink();
+    const a = abrir(SAIDA, "--local", "--print");
+    expect(a.rc, a.out).toBe(0);
+    expect(a.out.trim()).toBe(PAGINA);
+    expect(aberto()).toBe("");
+  });
+
+  test("dado o arquivo apagado, quando abre com --local, então falha, diz como gerar de novo e não abre o link", () => {
+    comLink();
+    rmSync(PAGINA);
+    for (const extra of [[], ["--print"]]) {
+      const a = abrir(SAIDA, "--local", ...extra);
+      expect(a.rc, a.out).toBe(1);
+      expect(a.out.trim()).toBe(`a página local de ${SAIDA} não existe: ${PAGINA}\ngere de novo: hades minos publish orquestracao ${PLANO}`);
+      expect(aberto()).toBe("");
+    }
+  });
+
+  test("dado a página do time apagada, quando abre com --local, então o comando sugerido leva --team", () => {
+    const p = minos(["publish", "orquestracao", PLANO, "--team"], { HADES_MINOS_TEAM: "1" }); expect(p.rc, p.out).toBe(0);
+    rmSync(`${MINOS}/${SAIDA}-team/index.html`);
+    const a = abrir(`${SAIDA}-team`, "--local");
+    expect(a.rc, a.out).toBe(1);
+    expect(a.out.trim()).toEndWith(`hades minos publish orquestracao ${PLANO} --team`);
+  });
+
+  test("dado um caminho ou saída fora do registro, quando abre com --local, então recusa sem abrir", () => {
+    for (const alvo of [PAGINA, PLANO, "orquestracao-nao-existe"]) {
+      const a = abrir(alvo, "--local");
+      expect(a.rc, a.out).toBe(2);
+      expect(a.out).toContain("saída desconhecida");
+    }
+    expect(aberto()).toBe("");
   });
 });
 

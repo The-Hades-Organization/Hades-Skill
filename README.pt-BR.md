@@ -16,6 +16,8 @@ Você usa por um comando (`/hades`), uma CLI (`hades`), um painel web e uma guar
 entrar e acontecer na máquina. Roda em Bun + TypeScript, do fonte, sem build. Versão atual em [`VERSION`](VERSION),
 histórico em [`CHANGELOG.md`](CHANGELOG.md).
 
+Se esta ferramenta foi útil para você, considere deixar uma ⭐: ajuda outras pessoas a encontrá-la.
+
 ## O que ela faz
 
 | Recurso | O que entrega | Detalhe |

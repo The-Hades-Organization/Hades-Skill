@@ -16,6 +16,8 @@ core. You use it through a command (`/hades`), a CLI (`hades`), a web panel and 
 leave, enter and happen on the machine. It runs on Bun + TypeScript, from source, with no build. The current version is in
 [`VERSION`](VERSION), the history in [`CHANGELOG.md`](CHANGELOG.md).
 
+If this tool is useful to you, consider leaving a ⭐: it helps other people find it.
+
 ## What it does
 
 | Feature | What it delivers | Details |
